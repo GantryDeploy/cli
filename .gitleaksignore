@@ -1,0 +1,7 @@
+src/commands/certificates.test.ts:generic-api-key:138
+src/commands/databases-server.test.ts:generic-api-key:156
+src/commands/databases-server.test.ts:generic-api-key:186
+src/commands/databases-server.test.ts:generic-api-key:200
+src/commands/databases-server.test.ts:generic-api-key:214
+src/lib/client-identity.test.ts:generic-api-key:61
+src/lib/client-identity.test.ts:generic-api-key:62

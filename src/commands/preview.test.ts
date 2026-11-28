@@ -148,22 +148,66 @@ describe('gantry preview lift', () => {
     expect(vi.mocked(runLift)).not.toHaveBeenCalled()
   })
 
-  it('prints only the preview as JSON with --json', async () => {
-    vi.mocked(graphqlRequest).mockResolvedValue({
+  function liftReply(created: boolean, urls: string[]) {
+    return {
       liftPreviewEnvironment: {
         ok: true,
         errors: [],
-        created: false,
-        preview,
+        created,
+        preview: { ...preview, urls },
         resolved: { environment: 'frontend-pr-123', config: {}, plan: { builds: [] } },
       },
-    })
+    }
+  }
+
+  const otherPreview = {
+    ...preview,
+    id: 'env_q8m2v7',
+    slug: 'frontend-pr-124',
+    name: 'pr-124',
+    urls: ['https://pr-124.preview.example.com'],
+  }
+
+  it('prints only the preview as JSON with --json', async () => {
+    vi.mocked(graphqlRequest)
+      .mockResolvedValueOnce(liftReply(false, preview.urls))
+      .mockResolvedValueOnce({ previewEnvironments: [preview] })
 
     await run('lift', 'frontend', '--as', 'pr-123', '--json')
 
     expect(vi.mocked(runLift)).toHaveBeenCalledWith(expect.objectContaining({ quiet: true }))
     expect(logs).toHaveLength(1)
     expect(JSON.parse(logs[0])).toMatchObject({ created: false, slug: 'frontend-pr-123' })
+  })
+
+  it('prints the URLs of the version that just went live on a first lift', async () => {
+    vi.mocked(graphqlRequest)
+      .mockResolvedValueOnce(liftReply(true, []))
+      .mockResolvedValueOnce({ previewEnvironments: [otherPreview, preview] })
+
+    await run('lift', 'frontend', '--as', 'pr-123', '--json')
+
+    expect(vi.mocked(graphqlRequest).mock.calls[1][1]).toEqual({
+      projectId: 'prj_7f3k2m',
+      template: 'frontend',
+    })
+    expect(JSON.parse(logs[0])).toMatchObject({
+      created: true,
+      id: 'env_k3j9x2',
+      urls: ['https://pr-123.preview.example.com'],
+    })
+  })
+
+  it('fails when the preview is gone after the deploy', async () => {
+    vi.mocked(graphqlRequest)
+      .mockResolvedValueOnce(liftReply(true, []))
+      .mockResolvedValueOnce({ previewEnvironments: [otherPreview] })
+
+    await expect(run('lift', 'frontend', '--as', 'pr-123', '--json')).rejects.toThrow(ExitError)
+    expect(vi.mocked(printError)).toHaveBeenCalledWith(
+      'Preview pr-123 was not found after the deploy.'
+    )
+    expect(logs).toHaveLength(0)
   })
 })
 

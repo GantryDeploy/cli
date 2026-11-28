@@ -155,6 +155,20 @@ export function previewSummary(preview: Preview): string[] {
   ].map(sanitizeTerminal)
 }
 
+async function fetchPreviews(projectId: string, template: string | undefined): Promise<Preview[]> {
+  try {
+    return (
+      await graphqlRequest<PreviewEnvironmentsQuery, PreviewEnvironmentsQueryVariables>(
+        PREVIEW_ENVIRONMENTS_QUERY,
+        { projectId, template }
+      )
+    ).previewEnvironments
+  } catch (error) {
+    printError(formatApiError(error))
+    process.exit(1)
+  }
+}
+
 function readYaml(workingDir: string, file: string | undefined): string {
   const yamlPath = file ? path.resolve(workingDir, file) : findConfigPath(workingDir)
   if (!yamlPath || !fs.existsSync(yamlPath)) {
@@ -235,7 +249,13 @@ async function liftPreview(
   })
 
   if (options.json) {
-    console.log(JSON.stringify({ created: result.created === true, ...preview }, null, 2))
+    // The lift reply predates the deploy, so its urls are the previous live version's.
+    const deployed = (await fetchPreviews(projectId, template)).find((p) => p.id === preview.id)
+    if (!deployed) {
+      printError(`Preview ${sanitizeTerminal(preview.name)} was not found after the deploy.`)
+      process.exit(1)
+    }
+    console.log(JSON.stringify({ created: result.created === true, ...deployed }, null, 2))
   }
 }
 
@@ -245,18 +265,7 @@ async function listPreviews(
   command: Command
 ): Promise<void> {
   const identity = loadProjectIdentity(workingDirOf(command, options.cwd))
-  let previews: Preview[]
-  try {
-    previews = (
-      await graphqlRequest<PreviewEnvironmentsQuery, PreviewEnvironmentsQueryVariables>(
-        PREVIEW_ENVIRONMENTS_QUERY,
-        { projectId: identity.id, template }
-      )
-    ).previewEnvironments
-  } catch (error) {
-    printError(formatApiError(error))
-    process.exit(1)
-  }
+  const previews = await fetchPreviews(identity.id, template)
 
   if (options.json) {
     console.log(JSON.stringify(previews, null, 2))

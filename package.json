@@ -61,9 +61,9 @@
     "test:package": "rm -rf .pack && mkdir .pack && npm pack --pack-destination .pack && bash scripts/smoke-test-tarball.sh .pack/*.tgz"
   },
   "dependencies": {
-    "@aws-sdk/client-lambda": "^3.1174.0",
-    "@aws-sdk/client-s3": "^3.1174.0",
-    "@inquirer/prompts": "^8.8.0",
+    "@aws-sdk/client-lambda": "^3.1175.0",
+    "@aws-sdk/client-s3": "^3.1175.0",
+    "@inquirer/prompts": "^8.8.1",
     "archiver": "^8.0.0",
     "chalk": "^6.0.1",
     "cli-table3": "^0.6.5",

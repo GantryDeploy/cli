@@ -93,4 +93,54 @@ describe('buildProgram', () => {
 
     expect(missing).toEqual([])
   })
+
+  it('puts every top-level command in a task group, in help order', () => {
+    const groups = new Map<string, string[]>()
+    for (const command of buildProgram().commands) {
+      const group = command.helpGroup()
+      groups.set(group, [...(groups.get(group) ?? []), command.name()])
+    }
+
+    expect([...groups]).toEqual([
+      ['Account:', ['login', 'whoami', 'clouds', 'regions']],
+      ['Projects:', ['projects', 'envs']],
+      ['Config:', ['validate', 'resolve', 'env', 'secrets']],
+      [
+        'Deploy and release:',
+        ['lift', 'rollback', 'deploy', 'preview', 'versions', 'deployments', 'cleanup', 'teardown'],
+      ],
+      ['Run and inspect:', ['run', 'shell', 'logs']],
+      ['Resources:', ['clusters', 'databases', 'caches', 'filesystems']],
+      [
+        'Networking:',
+        [
+          'networks',
+          'bastions',
+          'load-balancers',
+          'firewalls',
+          'domains',
+          'certificates',
+          'dns',
+          'origin-lock',
+        ],
+      ],
+    ])
+  })
+
+  it('lists commands under their task group headings in gantry --help', () => {
+    const help = buildProgram().helpInformation()
+
+    expect(help.match(/^\S.*:$/gm)).toEqual([
+      'Options:',
+      'Account:',
+      'Projects:',
+      'Config:',
+      'Deploy and release:',
+      'Run and inspect:',
+      'Resources:',
+      'Networking:',
+      'Commands:',
+    ])
+    expect(help).toMatch(/^Commands:\n {2}help \[command\]/m)
+  })
 })

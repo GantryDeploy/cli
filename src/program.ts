@@ -67,39 +67,54 @@ export function buildProgram(): Command {
     // options always come before the subcommand, so other commands are unaffected.
     .enablePositionalOptions()
 
+  // Each group applies to the commands registered after it, in `--help` and the docs sidebar.
+  // The public API reference uses the same group names.
+  program.commandsGroup('Account:')
   registerLoginCommand(program)
   registerWhoamiCommand(program)
   registerCloudsCommand(program)
+  registerRegionsCommand(program)
+
+  program.commandsGroup('Projects:')
   registerProjectsCommand(program)
   registerEnvironmentsCommand(program)
+
+  program.commandsGroup('Config:')
+  registerValidateCommand(program)
+  registerResolveCommand(program)
   registerEnvCommand(program)
-  registerNetworksCommand(program)
-  registerBastionsCommand(program)
-  registerCachesCommand(program)
-  registerClustersCommand(program)
-  registerRunCommand(program)
-  registerShellCommand(program)
-  registerLogsCommand(program)
-  registerDatabasesCommand(program)
-  registerFilesystemsCommand(program)
+  registerSecretsCommand(program)
+
+  program.commandsGroup('Deploy and release:')
   registerLiftCommand(program)
   registerRollbackCommand(program)
   registerDeployCommand(program)
-  registerCleanupCommand(program)
   registerPreviewCommand(program)
-  registerResolveCommand(program)
-  registerValidateCommand(program)
-  registerRegionsCommand(program)
-  registerSecretsCommand(program)
   registerVersionsCommand(program)
   registerDeploymentsCommand(program)
+  registerCleanupCommand(program)
+  registerTeardownCommand(program)
+
+  program.commandsGroup('Run and inspect:')
+  registerRunCommand(program)
+  registerShellCommand(program)
+  registerLogsCommand(program)
+
+  program.commandsGroup('Resources:')
+  registerClustersCommand(program)
+  registerDatabasesCommand(program)
+  registerCachesCommand(program)
+  registerFilesystemsCommand(program)
+
+  program.commandsGroup('Networking:')
+  registerNetworksCommand(program)
+  registerBastionsCommand(program)
+  registerLoadBalancersCommand(program)
+  registerFirewallsCommand(program)
   registerDomainsCommand(program)
   registerCertificatesCommand(program)
   registerDnsCommand(program)
-  registerLoadBalancersCommand(program)
-  registerFirewallsCommand(program)
   registerOriginLockCommand(program)
-  registerTeardownCommand(program)
 
   // One place to record the global `--team`, rather than every command reading it
   // off `optsWithGlobals()` and threading it down to its request.

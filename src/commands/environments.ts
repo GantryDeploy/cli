@@ -198,14 +198,6 @@ export function registerEnvironmentsCommand(program: Command): void {
           isProduction: true,
           createdAt: '2026-11-03T12:00:00Z',
         },
-        {
-          id: 'e2hw8n',
-          projectId: 'p9ue62',
-          name: 'staging',
-          color: null,
-          isProduction: false,
-          createdAt: '2026-11-03T12:00:00Z',
-        },
       ],
       [{ id: 'p9ue62', name: 'Storefront' }]
     )

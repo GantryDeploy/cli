@@ -67,8 +67,12 @@ export function printError(message: string): void {
   console.error(`\x1b[31mError:\x1b[0m ${sanitizeTerminal(message)}`)
 }
 
+export function successLine(message: string): string {
+  return `\x1b[32m✓\x1b[0m ${sanitizeTerminal(message)}`
+}
+
 export function printSuccess(message: string): void {
-  console.log(`\x1b[32m✓\x1b[0m ${sanitizeTerminal(message)}`)
+  console.log(successLine(message))
 }
 
 /** Underlined rather than ticked, so summary blocks don't read as deploy steps (which use ✔). */

@@ -12,7 +12,7 @@ import type {
   GetDeploymentVersionsQueryVariables,
 } from '../generated/graphql'
 import { formatApiError, graphqlRequest } from '../lib/client'
-import { addExamples } from '../lib/examples'
+import { addExamples, exampleOutput } from '../lib/examples'
 import { selectEnvironment, selectProject } from '../lib/interactive-prompts'
 import { createTable, formatDate, printError, printSuccess } from '../lib/output'
 import { sanitizeTerminal } from '../lib/sanitize'
@@ -145,22 +145,7 @@ export function registerDeploymentsCommand(program: Command): void {
           return
         }
 
-        const table = createTable({
-          head: ['ID', 'Status', 'Type', 'Environment', 'Started', 'Completed'],
-        })
-
-        for (const d of deployments) {
-          table.push([
-            d.id,
-            d.status.toUpperCase(),
-            d.deploymentType ?? '-',
-            d.environmentName ?? '-',
-            formatDate(d.startedAt),
-            d.completedAt ? formatDate(d.completedAt) : '-',
-          ])
-        }
-
-        console.log(table.toString())
+        console.log(deploymentsTable(deployments))
       } catch (error) {
         printError(formatApiError(error))
         process.exit(1)
@@ -191,21 +176,32 @@ export function registerDeploymentsCommand(program: Command): void {
       }
     })
 
+  const listExample = {
+    command: 'gantry deployments list --version v3hz7k',
+    description: "List a version's deployments",
+    output: exampleOutput(
+      deploymentsTable([
+        {
+          id: 'd5mr8t',
+          status: 'COMPLETE',
+          lastMessage: null,
+          environmentName: 'production',
+          deploymentType: 'deploy',
+          startedAt: '2026-11-03T12:00:00Z',
+          completedAt: '2026-11-03T12:06:00Z',
+        },
+      ])
+    ),
+  }
   addExamples(deploymentsCmd, [
-    {
-      command: 'gantry deployments list --version v3hz7k',
-      description: "List a version's deployments",
-    },
+    listExample,
     { command: 'gantry deployments show d5mr8t', description: "Show a deployment's steps" },
   ])
   addExamples(showCmd, [
     { command: 'gantry deployments show d5mr8t', description: "Show a deployment's steps" },
   ])
   addExamples(listCmd, [
-    {
-      command: 'gantry deployments list --version v3hz7k',
-      description: "List a version's deployments",
-    },
+    listExample,
     {
       command: 'gantry deployments list --project p9ue62 --env staging',
       description: 'Pick the version from a project environment',
@@ -214,4 +210,23 @@ export function registerDeploymentsCommand(program: Command): void {
   addExamples(cancelCmd, [
     { command: 'gantry deployments cancel d5mr8t', description: 'Cancel a deployment in progress' },
   ])
+}
+
+function deploymentsTable(
+  deployments: GetDeploymentsByVersionQuery['deploymentsByVersion']
+): string {
+  const table = createTable({
+    head: ['ID', 'Status', 'Type', 'Environment', 'Started', 'Completed'],
+  })
+  for (const d of deployments) {
+    table.push([
+      d.id,
+      d.status.toUpperCase(),
+      d.deploymentType ?? '-',
+      d.environmentName ?? '-',
+      formatDate(d.startedAt),
+      d.completedAt ? formatDate(d.completedAt) : '-',
+    ])
+  }
+  return table.toString()
 }

@@ -10,7 +10,7 @@ import type {
   GetEnvironmentsQueryVariables,
 } from '../generated/graphql'
 import { formatApiError, graphqlRequest } from '../lib/client'
-import { addExamples } from '../lib/examples'
+import { addExamples, exampleOutput } from '../lib/examples'
 import {
   resolveCloud,
   selectNetwork,
@@ -91,24 +91,7 @@ export function registerEnvironmentsCommand(program: Command): void {
           return
         }
 
-        const projectMap = new Map(projects.map((p) => [p.id, p.name]))
-
-        const table = createTable({
-          head: ['ID', 'Name', 'Project', 'Production', 'Created'],
-        })
-
-        for (const env of environments) {
-          const projectName = projectMap.get(env.projectId) ?? 'Unknown'
-          table.push([
-            env.id,
-            env.name,
-            `${projectName} (${env.projectId})`,
-            styledCell(env.isProduction ? '\x1b[32m✓\x1b[0m' : '\x1b[31m✗\x1b[0m'),
-            formatDate(env.createdAt),
-          ])
-        }
-
-        console.log(table.toString())
+        console.log(environmentsTable(environments, projects))
       } catch (error) {
         printError(formatApiError(error))
         process.exit(1)
@@ -204,18 +187,47 @@ export function registerEnvironmentsCommand(program: Command): void {
       }
     )
 
+  const listOutput = exampleOutput(
+    environmentsTable(
+      [
+        {
+          id: 'e7tq4m',
+          projectId: 'p9ue62',
+          name: 'production',
+          color: null,
+          isProduction: true,
+          createdAt: '2026-11-03T12:00:00Z',
+        },
+        {
+          id: 'e2hw8n',
+          projectId: 'p9ue62',
+          name: 'staging',
+          color: null,
+          isProduction: false,
+          createdAt: '2026-11-03T12:00:00Z',
+        },
+      ],
+      [{ id: 'p9ue62', name: 'Storefront' }]
+    )
+  )
+  const listExample = {
+    command: 'gantry envs list',
+    description: "List the team's environments",
+    output: listOutput,
+  }
   addExamples(envsCmd, [
-    { command: 'gantry envs list', description: "List the team's environments" },
+    listExample,
     {
       command: 'gantry envs create',
       description: 'Create an environment, prompting for each setting',
     },
   ])
   addExamples(listCmd, [
-    { command: 'gantry envs list', description: "List the team's environments" },
+    listExample,
     {
       command: 'gantry envs list --project p9ue62',
       description: "List one project's environments",
+      output: listOutput,
     },
   ])
   addExamples(createCmd, [
@@ -229,4 +241,25 @@ export function registerEnvironmentsCommand(program: Command): void {
       description: 'Create a production environment on a network',
     },
   ])
+}
+
+function environmentsTable(
+  environments: GetEnvironmentsQuery['environments'],
+  projects: GetEnvironmentProjectsQuery['projects']
+): string {
+  const projectNames = new Map(projects.map((p) => [p.id, p.name]))
+  const table = createTable({
+    head: ['ID', 'Name', 'Project', 'Production', 'Created'],
+  })
+  for (const env of environments) {
+    const projectName = projectNames.get(env.projectId) ?? 'Unknown'
+    table.push([
+      env.id,
+      env.name,
+      `${projectName} (${env.projectId})`,
+      styledCell(env.isProduction ? '\x1b[32m✓\x1b[0m' : '\x1b[31m✗\x1b[0m'),
+      formatDate(env.createdAt),
+    ])
+  }
+  return table.toString()
 }

@@ -16,7 +16,11 @@ vi.mock(import('../lib/resolve-yaml'), async (importOriginal) => ({
   resolveAllEnvironments: vi.fn(),
   resolveYaml: vi.fn(),
 }))
-vi.mock('../lib/output', () => ({ printError: vi.fn(), printSuccess: vi.fn() }))
+vi.mock(import('../lib/output'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  printError: vi.fn(),
+  printSuccess: vi.fn(),
+}))
 
 class ExitError extends Error {
   constructor(readonly code: number | undefined) {

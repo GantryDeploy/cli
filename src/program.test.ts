@@ -1,7 +1,7 @@
 import type { Command } from 'commander'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { buildProgram, commandExamples } from './program'
+import { buildProgram, commandApiSection, commandExamples } from './program'
 
 function subcommand(parent: Command, ...path: string[]): Command {
   return path.reduce((command, name) => {
@@ -102,29 +102,68 @@ describe('buildProgram', () => {
     }
 
     expect([...groups]).toEqual([
-      ['Account:', ['login', 'whoami', 'clouds', 'regions']],
+      ['Account:', ['login', 'whoami']],
       ['Projects:', ['projects', 'envs']],
-      ['Config:', ['validate', 'resolve', 'env', 'secrets']],
+      ['Config:', ['validate', 'resolve', 'env']],
       [
-        'Deploy and release:',
+        'Deploy:',
         ['lift', 'rollback', 'deploy', 'preview', 'versions', 'deployments', 'cleanup', 'teardown'],
       ],
-      ['Run and inspect:', ['run', 'shell', 'logs']],
-      ['Resources:', ['clusters', 'databases', 'caches', 'filesystems']],
-      [
-        'Networking:',
-        [
-          'networks',
-          'bastions',
-          'load-balancers',
-          'firewalls',
-          'domains',
-          'certificates',
-          'dns',
-          'origin-lock',
-        ],
-      ],
+      ['Exec:', ['run', 'shell']],
+      ['Logs:', ['logs']],
+      ['Compute:', ['clusters', 'bastions']],
+      ['Data:', ['databases', 'caches']],
+      ['Storage:', ['filesystems']],
+      ['Networking:', ['networks', 'load-balancers']],
+      ['Edge:', ['domains', 'dns', 'certificates', 'firewalls', 'origin-lock']],
+      ['Admin:', ['clouds', 'regions', 'secrets']],
     ])
+  })
+
+  it('names the API reference section each top-level command uses', () => {
+    const sections = Object.fromEntries(
+      buildProgram().commands.map((command) => [command.name(), commandApiSection(command)])
+    )
+
+    expect(sections).toEqual({
+      login: null,
+      whoami: 'user',
+      projects: 'projects',
+      envs: 'environments',
+      validate: 'project-config',
+      resolve: 'project-config',
+      env: 'env-vars',
+      lift: 'releases',
+      rollback: 'releases',
+      deploy: 'releases',
+      preview: 'preview-environments',
+      versions: 'versions',
+      deployments: 'deployments',
+      cleanup: 'cleanup',
+      teardown: 'teardown',
+      run: 'command-runs',
+      shell: 'command-runs',
+      logs: 'logs',
+      clusters: 'clusters',
+      bastions: 'bastions',
+      databases: 'databases',
+      caches: 'caches',
+      filesystems: 'filesystems',
+      networks: 'networks',
+      'load-balancers': 'load-balancers',
+      domains: 'domains',
+      dns: 'domains',
+      certificates: 'certificates',
+      firewalls: 'firewalls',
+      'origin-lock': 'domains',
+      clouds: 'clouds',
+      regions: 'clouds',
+      secrets: 'secrets',
+    })
+  })
+
+  it('names no API section below the top level', () => {
+    expect(commandApiSection(subcommand(buildProgram(), 'databases', 'list'))).toBeNull()
   })
 
   it('lists commands under their task group headings in gantry --help', () => {
@@ -135,10 +174,15 @@ describe('buildProgram', () => {
       'Account:',
       'Projects:',
       'Config:',
-      'Deploy and release:',
-      'Run and inspect:',
-      'Resources:',
+      'Deploy:',
+      'Exec:',
+      'Logs:',
+      'Compute:',
+      'Data:',
+      'Storage:',
       'Networking:',
+      'Edge:',
+      'Admin:',
       'Commands:',
     ])
     expect(help).toMatch(/^Commands:\n {2}help \[command\]/m)

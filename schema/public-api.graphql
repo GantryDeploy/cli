@@ -1946,7 +1946,7 @@ input CreateVersionInput {
   """
   The gantry.yml text `config` was resolved from. For a project on a blueprint, the version keeps it with the blueprint version, so a lift to another environment can resolve that environment too.
   """
-  sourceYaml: String
+  sourceYaml: String!
 }
 
 """The result of createVersion."""

@@ -164,6 +164,7 @@ const localBuild = (overrides: Partial<LocalBuildInputs> = {}): LocalBuildInputs
   namedBuildName: null,
   architecture: null,
   buildArgs: null,
+  buildEnv: null,
   ...overrides,
 })
 
@@ -962,6 +963,24 @@ describe('local-build commands', () => {
         localBuild: { serviceName: 'api', success: true, buildCommands: 'npm ci && npm run build' },
       },
     })
+  })
+
+  it("runs each command with the build env over the machine's environment", async () => {
+    vi.stubEnv('NODE_AUTH_TOKEN', 'ghp_machine')
+    vi.stubEnv('NEXT_PUBLIC_POSTHOG_KEY', 'phc_machine')
+
+    await executeCliTask(
+      localBuild({
+        buildCommands: ['npm run build'],
+        buildEnv: [{ name: 'NEXT_PUBLIC_POSTHOG_KEY', value: 'phc_production' }],
+      }),
+      context()
+    )
+
+    const env = (mockSpawn.mock.calls[0][2] as { env: NodeJS.ProcessEnv }).env
+    expect(env.NEXT_PUBLIC_POSTHOG_KEY).toBe('phc_production')
+    expect(env.NODE_AUTH_TOKEN).toBe('ghp_machine')
+    vi.unstubAllEnvs()
   })
 
   it('stops at the first failing command and reports its exit code and output', async () => {

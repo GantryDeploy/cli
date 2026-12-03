@@ -42,6 +42,10 @@ const CLAIM_STEP_MUTATION = /* GraphQL */ `
               name
               value
             }
+            buildEnv {
+              name
+              value
+            }
             workingDir
             dockerTarget
             namedBuildName

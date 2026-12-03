@@ -14,7 +14,7 @@ import type {
 } from '../generated/graphql'
 import { formatApiError, graphqlRequest } from '../lib/client'
 import { CLOUD_PROVIDER_LABELS, toCloudProvider } from '../lib/clouds'
-import { addExamples } from '../lib/examples'
+import { addExamples, exampleOutput } from '../lib/examples'
 import { createTable, formatDate, printError, printSuccess, styledCell } from '../lib/output'
 import { sanitizeTerminal } from '../lib/sanitize'
 
@@ -99,21 +99,7 @@ export function registerProjectsCommand(program: Command): void {
           return
         }
 
-        const table = createTable({
-          head: ['ID', 'Name', 'Slug', 'Tag', 'Created'],
-        })
-
-        for (const project of projects) {
-          table.push([
-            project.id,
-            project.name,
-            project.slug,
-            project.tag ?? '-',
-            formatDate(project.createdAt),
-          ])
-        }
-
-        console.log(table.toString())
+        console.log(projectsTable(projects))
       } catch (error) {
         printError(formatApiError(error))
         process.exit(1)
@@ -231,13 +217,27 @@ export function registerProjectsCommand(program: Command): void {
       }
     })
 
+  const listExample = {
+    command: 'gantry projects list',
+    description: "List the team's projects",
+    output: exampleOutput(
+      projectsTable([
+        {
+          id: 'p9ue62',
+          name: 'Storefront',
+          slug: 'storefront',
+          tag: null,
+          cloudProvider: 'aws',
+          createdAt: '2026-11-03T12:00:00Z',
+        },
+      ])
+    ),
+  }
   addExamples(projectsCmd, [
-    { command: 'gantry projects list', description: "List the team's projects" },
+    listExample,
     { command: 'gantry projects show storefront', description: 'Show a project' },
   ])
-  addExamples(listCmd, [
-    { command: 'gantry projects list', description: "List the team's projects" },
-  ])
+  addExamples(listCmd, [listExample])
   addExamples(showCmd, [
     { command: 'gantry projects show storefront', description: 'Show a project by its slug' },
   ])
@@ -251,4 +251,20 @@ export function registerProjectsCommand(program: Command): void {
       description: 'Create a project on a chosen cloud provider',
     },
   ])
+}
+
+function projectsTable(projects: GetProjectsQuery['projects']): string {
+  const table = createTable({
+    head: ['ID', 'Name', 'Slug', 'Tag', 'Created'],
+  })
+  for (const project of projects) {
+    table.push([
+      project.id,
+      project.name,
+      project.slug,
+      project.tag ?? '-',
+      formatDate(project.createdAt),
+    ])
+  }
+  return table.toString()
 }

@@ -30,9 +30,15 @@ const mocks = vi.hoisted(() => ({
   spawn: vi.fn(),
   printError: vi.fn(),
   printHeading: vi.fn(),
+  headCommit: vi.fn(),
+  rebuildRefusal: vi.fn(),
 }))
 
 vi.mock('child_process', () => ({ spawn: mocks.spawn }))
+vi.mock('../lib/git', () => ({
+  headCommit: mocks.headCommit,
+  rebuildRefusal: mocks.rebuildRefusal,
+}))
 vi.mock(import('../lib/client'), async (importOriginal) => {
   const actual = await importOriginal()
   return { ...actual, graphqlRequest: mocks.graphqlRequest }
@@ -262,6 +268,7 @@ describe('lift command', () => {
     expect(calls('CreateVersion')[0][1]).toEqual({
       config: { type: 'project', environments: { production: {} } },
       environment: 'production',
+      sourceYaml: '',
     })
     expect(calls('StartLiftDeployment')[0][1]).toMatchObject({
       versionId: 'ver_1',
@@ -691,6 +698,62 @@ describe('lift command', () => {
       expect(calls('StartVersionDeployment')).toHaveLength(0)
     })
 
+    describe('when the build env differs', () => {
+      const commit = '9f2c1ab4e0d7c3b2a1f0e9d8c7b6a5f4e3d2c1b0'
+
+      beforeEach(() => {
+        handlers.LiftBuild = () => ({
+          liftBuild: {
+            success: false,
+            message:
+              'v12 is not a valid source for production: its build env differs for web (NEXT_PUBLIC_POSTHOG_KEY).',
+            rebuild: {
+              sourceVersionId: 'ver_812',
+              gitRef: commit,
+              changes: [{ service: 'web', variables: ['NEXT_PUBLIC_POSTHOG_KEY'] }],
+            },
+          },
+        })
+        mocks.headCommit.mockReturnValue(commit)
+        mocks.rebuildRefusal.mockReturnValue(null)
+      })
+
+      it('builds the commit again for the target and records it as promoted', async () => {
+        const sourceYaml = 'type: project\nid: proj_1\nblueprint: "@acme/web:1"\n'
+        mocks.resolveYaml.mockResolvedValue({
+          ...resolved({ type: 'project', environments: { production: {} } }),
+          sourceYaml,
+        })
+
+        await lift(['production', '--from', 'staging'])
+
+        expect(mocks.rebuildRefusal).toHaveBeenCalledWith(workingDir, commit)
+        expect(mocks.resolveYaml).toHaveBeenCalledWith(
+          expect.objectContaining({ environment: 'production' })
+        )
+        expect(calls('CreateVersion')[0]?.[1]).toMatchObject({
+          environment: 'production',
+          gitRef: commit,
+          promotedFrom: 'ver_812',
+          sourceYaml,
+        })
+        expect(mocks.printError).not.toHaveBeenCalled()
+      })
+
+      it('refuses to rebuild from a checkout that is not the build commit', async () => {
+        mocks.rebuildRefusal.mockReturnValue(
+          'The working tree has changes. Commit or remove them to build the commit again.'
+        )
+
+        await expect(lift(['production', '--from', 'staging'])).rejects.toThrow(ExitError)
+
+        expect(mocks.printError).toHaveBeenCalledWith(
+          'The working tree has changes. Commit or remove them to build the commit again.'
+        )
+        expect(calls('CreateVersion')).toHaveLength(0)
+      })
+    })
+
     it.each([
       [['--from', 'staging', '--build', '12'], '--from and --build cannot be used together.'],
       [['--build', 'latest'], '--build must be a build number, such as 12 or v12.'],
@@ -837,6 +900,7 @@ describe('lift command', () => {
     namedBuildName: null,
     architecture: null,
     buildArgs: null,
+    buildEnv: null,
   }
 
   const CONTAINER_PUSH_INPUTS: ContainerPushInputs = {

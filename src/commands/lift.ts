@@ -34,6 +34,7 @@ import type { VersionDeployment } from '../lib/deployment-poll'
 import { isTerminalStatus } from '../lib/deployment-status'
 import { addExamples } from '../lib/examples'
 import { buildDockerBuildArgs, runDocker } from '../lib/exec'
+import { headCommit, rebuildRefusal } from '../lib/git'
 import { liftExistingBuild, parseBuildNumber } from '../lib/lift-build'
 import type { LiftSource } from '../lib/lift-build'
 import { readLiftConfig } from '../lib/lift-config'
@@ -68,8 +69,22 @@ async function printCleanupHint(): Promise<void> {
 }
 
 const CREATE_VERSION_MUTATION = /* GraphQL */ `
-  mutation CreateVersion($config: JSON!, $environment: String, $gitRef: String) {
-    createVersion(input: { config: $config, environment: $environment, gitRef: $gitRef }) {
+  mutation CreateVersion(
+    $config: JSON!
+    $environment: String
+    $gitRef: String
+    $promotedFrom: String
+    $sourceYaml: String!
+  ) {
+    createVersion(
+      input: {
+        config: $config
+        environment: $environment
+        gitRef: $gitRef
+        promotedFrom: $promotedFrom
+        sourceYaml: $sourceYaml
+      }
+    ) {
       success
       message
       versionId
@@ -289,21 +304,32 @@ export function registerLiftCommand(program: Command): void {
       )
       .option(
         '--from <environment>',
-        "Deploy that environment's live build instead of building (the same environment deploys its live build again)"
+        "Deploy that environment's live build instead of building (the same environment deploys its live build again). When the build env differs, builds the same commit again from a clean checkout"
       )
-      .option('--build <number>', 'Deploy the build with this number, such as 12 or v12')
+      .option(
+        '--build <number>',
+        'Deploy the build with this number, such as 12 or v12. Rebuilds like --from when the build env differs'
+      )
   ).action(async (environment: string, options: LiftOptions, command: Command) => {
     const cwd = globalCwd(command) ?? options.cwd
     const workingDir = cwd ? path.resolve(cwd) : process.cwd()
 
     const source = existingBuildSource(options)
+    let promotedFrom: string | undefined
     if (source !== null) {
       if ('refused' in source) {
         printError(source.refused)
         process.exit(1)
       }
-      await liftExistingBuild({ environment, source, workingDir, options })
-      return
+      const rebuild = await liftExistingBuild({ environment, source, workingDir, options })
+      if (!rebuild) return
+
+      const refusal = rebuildRefusal(workingDir, rebuild.gitRef)
+      if (refusal) {
+        printError(refusal)
+        process.exit(1)
+      }
+      promotedFrom = rebuild.sourceVersionId
     }
 
     // `--file` moves only where the config is read from; the working directory is still what ships.
@@ -335,9 +361,15 @@ export function registerLiftCommand(program: Command): void {
       }
       process.exit(1)
     }
-    const rawConfig = resolveResult.config
-    const plannedBuilds = resolveResult.plan.builds
-    await runLift({ environment, rawConfig, plannedBuilds, workingDir, options })
+    await runLift({
+      environment,
+      rawConfig: resolveResult.config,
+      sourceYaml: resolveResult.sourceYaml,
+      plannedBuilds: resolveResult.plan.builds,
+      workingDir,
+      options,
+      promotedFrom,
+    })
   })
 
   addExamples(liftCmd, [
@@ -365,6 +397,10 @@ export interface RunLiftArgs {
   options: LiftOptions
   /** Print nothing but errors, so the caller can print one JSON result. */
   quiet?: boolean
+  /** The version this build is made again from, when a lift from it needed a rebuild. */
+  promotedFrom?: string
+  /** The gantry.yml text `rawConfig` was resolved from, kept with a version on a blueprint. */
+  sourceYaml: string
 }
 
 /**
@@ -372,7 +408,16 @@ export interface RunLiftArgs {
  * resolved. Shared by `gantry lift` and `gantry preview lift`.
  */
 export async function runLift(args: RunLiftArgs): Promise<void> {
-  const { environment, rawConfig, plannedBuilds, workingDir, options, quiet = false } = args
+  const {
+    environment,
+    rawConfig,
+    plannedBuilds,
+    workingDir,
+    options,
+    quiet = false,
+    promotedFrom,
+    sourceYaml,
+  } = args
   let config: LiftConfig
   try {
     config = readLiftConfig(rawConfig)
@@ -454,6 +499,9 @@ export async function runLift(args: RunLiftArgs): Promise<void> {
             >(CREATE_VERSION_MUTATION, {
               config: rawConfig,
               environment,
+              gitRef: headCommit(workingDir),
+              promotedFrom,
+              sourceYaml,
             })
 
             const { createVersion } = result

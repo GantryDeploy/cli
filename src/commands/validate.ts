@@ -3,8 +3,8 @@ import * as path from 'path'
 import type { Command } from 'commander'
 
 import { globalCwd } from '../lib/command-options'
-import { addExamples } from '../lib/examples'
-import { printError, printSuccess } from '../lib/output'
+import { addExamples, exampleOutput } from '../lib/examples'
+import { printError, printSuccess, successLine } from '../lib/output'
 import { exitWithResolutionErrors, findConfigPath } from '../lib/project-identity'
 import { parseCliVarFlags, resolveAllEnvironments, resolveYaml } from '../lib/resolve-yaml'
 
@@ -60,7 +60,7 @@ export function registerValidateCommand(program: Command): void {
           printError(`Environment "${options.env}" is invalid:`)
           exitWithResolutionErrors(result.errors)
         }
-        printSuccess(`${fileLabel} is valid (${options.env})`)
+        printSuccess(validMessage(fileLabel, [options.env]))
         return
       }
 
@@ -75,18 +75,22 @@ export function registerValidateCommand(program: Command): void {
         process.exit(1)
       }
 
-      const summary =
-        result.environments.length === 1
-          ? result.environments[0]
-          : `${String(result.environments.length)} environments`
-      printSuccess(`${fileLabel} is valid (${summary})`)
+      printSuccess(validMessage(fileLabel, result.environments))
     })
 
+  const validOutput = exampleOutput(successLine(validMessage('gantry.yml', ['production'])))
   addExamples(validateCmd, [
-    { command: 'gantry validate', description: 'Check ./gantry.yml' },
+    { command: 'gantry validate', description: 'Check ./gantry.yml', output: validOutput },
     {
       command: 'gantry validate --env production --var image_tag=1.4.2',
       description: 'Check only production, with a variable overridden',
+      output: validOutput,
     },
   ])
+}
+
+function validMessage(file: string, environments: string[]): string {
+  const summary =
+    environments.length === 1 ? environments[0] : `${String(environments.length)} environments`
+  return `${file} is valid (${summary})`
 }

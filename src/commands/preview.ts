@@ -242,6 +242,7 @@ async function liftPreview(
   await runLift({
     environment: resolved.environment,
     rawConfig: resolved.config,
+    sourceYaml: yaml,
     plannedBuilds: resolved.plan.builds,
     workingDir,
     options,

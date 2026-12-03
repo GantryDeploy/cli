@@ -34,6 +34,7 @@ import { registerTeardownCommand } from './commands/teardown'
 import { registerValidateCommand } from './commands/validate'
 import { registerVersionsCommand } from './commands/versions'
 import { registerWhoamiCommand } from './commands/whoami'
+import { setApiSection } from './lib/api-sections'
 import { setCliVersion, setCommand } from './lib/client-identity'
 import { setTeam } from './lib/config'
 import { isRecord } from './lib/is-record'
@@ -47,6 +48,11 @@ function packageVersion(): string {
     throw new Error('package.json has no version.')
   }
   return manifest.version
+}
+
+interface CommandGroup {
+  title: string
+  commands: [register: (program: Command) => void, apiSection: string | null][]
 }
 
 export function buildProgram(): Command {
@@ -67,39 +73,102 @@ export function buildProgram(): Command {
     // options always come before the subcommand, so other commands are unaffected.
     .enablePositionalOptions()
 
-  registerLoginCommand(program)
-  registerWhoamiCommand(program)
-  registerCloudsCommand(program)
-  registerProjectsCommand(program)
-  registerEnvironmentsCommand(program)
-  registerEnvCommand(program)
-  registerNetworksCommand(program)
-  registerBastionsCommand(program)
-  registerCachesCommand(program)
-  registerClustersCommand(program)
-  registerRunCommand(program)
-  registerShellCommand(program)
-  registerLogsCommand(program)
-  registerDatabasesCommand(program)
-  registerFilesystemsCommand(program)
-  registerLiftCommand(program)
-  registerRollbackCommand(program)
-  registerDeployCommand(program)
-  registerCleanupCommand(program)
-  registerPreviewCommand(program)
-  registerResolveCommand(program)
-  registerValidateCommand(program)
-  registerRegionsCommand(program)
-  registerSecretsCommand(program)
-  registerVersionsCommand(program)
-  registerDeploymentsCommand(program)
-  registerDomainsCommand(program)
-  registerCertificatesCommand(program)
-  registerDnsCommand(program)
-  registerLoadBalancersCommand(program)
-  registerFirewallsCommand(program)
-  registerOriginLockCommand(program)
-  registerTeardownCommand(program)
+  // Each group lists its commands in `--help` and docs sidebar order, each with the public API
+  // reference section it uses. The API reference uses the same group names.
+  const groups: CommandGroup[] = [
+    {
+      title: 'Account',
+      commands: [
+        [registerLoginCommand, null],
+        [registerWhoamiCommand, 'user'],
+      ],
+    },
+    {
+      title: 'Projects',
+      commands: [
+        [registerProjectsCommand, 'projects'],
+        [registerEnvironmentsCommand, 'environments'],
+      ],
+    },
+    {
+      title: 'Config',
+      commands: [
+        [registerValidateCommand, 'project-config'],
+        [registerResolveCommand, 'project-config'],
+        [registerEnvCommand, 'env-vars'],
+      ],
+    },
+    {
+      title: 'Deploy',
+      commands: [
+        [registerLiftCommand, 'releases'],
+        [registerRollbackCommand, 'releases'],
+        [registerDeployCommand, 'releases'],
+        [registerPreviewCommand, 'preview-environments'],
+        [registerVersionsCommand, 'versions'],
+        [registerDeploymentsCommand, 'deployments'],
+        [registerCleanupCommand, 'cleanup'],
+        [registerTeardownCommand, 'teardown'],
+      ],
+    },
+    {
+      title: 'Exec',
+      commands: [
+        [registerRunCommand, 'command-runs'],
+        [registerShellCommand, 'command-runs'],
+      ],
+    },
+    { title: 'Logs', commands: [[registerLogsCommand, 'logs']] },
+    {
+      title: 'Compute',
+      commands: [
+        [registerClustersCommand, 'clusters'],
+        [registerBastionsCommand, 'bastions'],
+      ],
+    },
+    {
+      title: 'Data',
+      commands: [
+        [registerDatabasesCommand, 'databases'],
+        [registerCachesCommand, 'caches'],
+      ],
+    },
+    { title: 'Storage', commands: [[registerFilesystemsCommand, 'filesystems']] },
+    {
+      title: 'Networking',
+      commands: [
+        [registerNetworksCommand, 'networks'],
+        [registerLoadBalancersCommand, 'load-balancers'],
+      ],
+    },
+    {
+      title: 'Edge',
+      commands: [
+        [registerDomainsCommand, 'domains'],
+        [registerDnsCommand, 'domains'],
+        [registerCertificatesCommand, 'certificates'],
+        [registerFirewallsCommand, 'firewalls'],
+        [registerOriginLockCommand, 'domains'],
+      ],
+    },
+    {
+      title: 'Admin',
+      commands: [
+        [registerCloudsCommand, 'clouds'],
+        [registerRegionsCommand, 'clouds'],
+        [registerSecretsCommand, 'secrets'],
+      ],
+    },
+  ]
+  for (const { title, commands } of groups) {
+    program.commandsGroup(`${title}:`)
+    for (const [register, section] of commands) {
+      register(program)
+      const command = program.commands.at(-1)
+      if (command === undefined) throw new Error(`${register.name} registered no command`)
+      setApiSection(command, section)
+    }
+  }
 
   // One place to record the global `--team`, rather than every command reading it
   // off `optsWithGlobals()` and threading it down to its request.
@@ -111,5 +180,6 @@ export function buildProgram(): Command {
   return program
 }
 
+export { commandApiSection } from './lib/api-sections'
 export { commandExamples } from './lib/examples'
 export type { CommandExample } from './lib/examples'

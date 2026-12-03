@@ -7,8 +7,8 @@ import type { Command } from 'commander'
 import type { VerifyLoginQuery, VerifyLoginQueryVariables } from '../generated/graphql'
 import { AuthenticationError, GantryApiError, graphqlRequest } from '../lib/client'
 import { credentialsPath } from '../lib/config'
-import { addExamples } from '../lib/examples'
-import { printError, printSuccess } from '../lib/output'
+import { addExamples, exampleOutput } from '../lib/examples'
+import { printError, successLine } from '../lib/output'
 import { readStdin } from '../lib/stdin'
 
 const WHOAMI_QUERY = /* GraphQL */ `
@@ -95,15 +95,7 @@ export function registerLoginCommand(program: Command): void {
         process.exit(1)
       }
 
-      const teamCount = identity.whoami.teamIds.length
-      printSuccess(
-        `Signed in as ${identity.whoami.tokenName} (${identity.whoami.kind} token, ${String(teamCount)} ${teamCount === 1 ? 'team' : 'teams'})`
-      )
-      if (teamCount > 1) {
-        console.log(
-          '\x1b[2mThis token covers several teams. Pass --team on commands that need one.\x1b[0m'
-        )
-      }
+      console.log(signedIn(identity.whoami))
     })
 
   addExamples(loginCmd, [
@@ -111,6 +103,29 @@ export function registerLoginCommand(program: Command): void {
     {
       command: 'gantry login --token-stdin < gantry-token.txt',
       description: 'Read the token from a file or a pipe, such as in CI',
+      output: exampleOutput(
+        signedIn({
+          tokenName: 'laptop',
+          kind: 'personal',
+          teamIds: ['Tm4bcX'],
+          authenticated: true,
+        })
+      ),
     },
   ])
+}
+
+function signedIn(whoami: VerifyLoginQuery['whoami']): string {
+  const teamCount = whoami.teamIds.length
+  const lines = [
+    successLine(
+      `Signed in as ${whoami.tokenName} (${whoami.kind} token, ${String(teamCount)} ${teamCount === 1 ? 'team' : 'teams'})`
+    ),
+  ]
+  if (teamCount > 1) {
+    lines.push(
+      '\x1b[2mThis token covers several teams. Pass --team on commands that need one.\x1b[0m'
+    )
+  }
+  return lines.join('\n')
 }

@@ -1913,7 +1913,7 @@ export type CreateVersionMutationVariables = Exact<{
   environment?: string | null | undefined;
   gitRef?: string | null | undefined;
   promotedFrom?: string | null | undefined;
-  sourceYaml?: string | null | undefined;
+  sourceYaml: string;
 }>;
 
 

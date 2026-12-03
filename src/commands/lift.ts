@@ -74,7 +74,7 @@ const CREATE_VERSION_MUTATION = /* GraphQL */ `
     $environment: String
     $gitRef: String
     $promotedFrom: String
-    $sourceYaml: String
+    $sourceYaml: String!
   ) {
     createVersion(
       input: {
@@ -400,7 +400,7 @@ export interface RunLiftArgs {
   /** The version this build is made again from, when a lift from it needed a rebuild. */
   promotedFrom?: string
   /** The gantry.yml text `rawConfig` was resolved from, kept with a version on a blueprint. */
-  sourceYaml?: string
+  sourceYaml: string
 }
 
 /**

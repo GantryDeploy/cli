@@ -1912,6 +1912,8 @@ export type CreateVersionMutationVariables = Exact<{
   config: Record<string, unknown>;
   environment?: string | null | undefined;
   gitRef?: string | null | undefined;
+  promotedFrom?: string | null | undefined;
+  sourceYaml?: string | null | undefined;
 }>;
 
 
@@ -2228,7 +2230,7 @@ export type ClaimStepMutationVariables = Exact<{
 export type ClaimStepMutation = { claimStep: { success: boolean, message: string | null, step: { id: string, stepType: string, cliTask: string | null, cliInputs:
         | { __typename: 'ArtifactUploadCliInputs', stepId: string, provider: string, bucketName: string, objectKey: string, region: string, maxArtifactBytes: number, excludePatterns: Array<string> | null, packageSourcePath: string | null, aws: { accessKeyId: string, secretAccessKey: string, sessionToken: string } | null, source: { bucketName: string, objectKey: string, region: string, aws: { accessKeyId: string, secretAccessKey: string, sessionToken: string } | null } | null }
         | { __typename: 'ContainerPushCliInputs', stepId: string, imageUri: string, localImageTag: string | null, registryEndpoint: string, registryUsername: string, registryPassword: string | null, source: { imageUri: string, registryEndpoint: string, registryUsername: string, registryPassword: string | null } | null }
-        | { __typename: 'LocalBuildCliInputs', stepId: string, serviceName: string, versionTag: string, projectId: string, projectSlug: string, buildCommands: Array<string> | null, dockerfile: string | null, workingDir: string | null, dockerTarget: string | null, namedBuildName: string | null, architecture: string | null, buildArgs: Array<{ name: string, value: string }> | null }
+        | { __typename: 'LocalBuildCliInputs', stepId: string, serviceName: string, versionTag: string, projectId: string, projectSlug: string, buildCommands: Array<string> | null, dockerfile: string | null, workingDir: string | null, dockerTarget: string | null, namedBuildName: string | null, architecture: string | null, buildArgs: Array<{ name: string, value: string }> | null, buildEnv: Array<{ name: string, value: string }> | null }
         | { __typename: 'ObjectUploadCliInputs', stepId: string, sourcePath: string, includePatterns: Array<string> | null, excludePatterns: Array<string> | null, source: { bucketName: string, region: string, keyPrefix: string, aws: { accessKeyId: string, secretAccessKey: string, sessionToken: string } | null } | null }
        | null } | null } };
 
@@ -2309,7 +2311,7 @@ export type LiftBuildMutationVariables = Exact<{
 }>;
 
 
-export type LiftBuildMutation = { liftBuild: { success: boolean, message: string | null, versionId: string | null, versionNumber: number | null, yamlSnapshot: string | null } };
+export type LiftBuildMutation = { liftBuild: { success: boolean, message: string | null, versionId: string | null, versionNumber: number | null, yamlSnapshot: string | null, rebuild: { sourceVersionId: string, gitRef: string | null, changes: Array<{ service: string, variables: Array<string> }> } | null } };
 
 export type ReleaseOutputQueryVariables = Exact<{
   versionId: string;

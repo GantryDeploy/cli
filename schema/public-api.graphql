@@ -913,6 +913,24 @@ type BuildArg {
   value: String!
 }
 
+"""A service whose build env differs between two environments."""
+type BuildEnvChange {
+  """Service name."""
+  service: String!
+
+  """Variables added, removed or changed. Names only."""
+  variables: [String!]!
+}
+
+"""A variable set for the build commands"""
+type BuildEnvVar {
+  """Variable name."""
+  name: String!
+
+  """Variable value."""
+  value: String!
+}
+
 """A named build the environment would run."""
 type BuildPlanEntryType {
   """CPU architecture it builds for, such as `arm64`."""
@@ -1919,6 +1937,16 @@ input CreateVersionInput {
 
   """Git reference (commit SHA, branch, tag)"""
   gitRef: String
+
+  """
+  Version this build is built again from, for an environment whose build env differs: liftBuild's rebuild.sourceVersionId. The new version is recorded as a promotion of it.
+  """
+  promotedFrom: String
+
+  """
+  The gantry.yml text `config` was resolved from. For a project on a blueprint, the version keeps it with the blueprint version, so a lift to another environment can resolve that environment too.
+  """
+  sourceYaml: String
 }
 
 """The result of createVersion."""
@@ -3054,6 +3082,11 @@ type LiftBuildResult {
   """Why the lift was refused, or a note on it."""
   message: String
 
+  """
+  Set when the lift was refused because the build has to be built again for the target.
+  """
+  rebuild: LiftRebuild
+
   """Whether the version was created from the build."""
   success: Boolean!
 
@@ -3115,6 +3148,22 @@ type LiftPreviewEnvironmentResult {
   The preview's resolved config and plan, for passing to createVersion and startDeployment.
   """
   resolved: ResolvedEnvironmentType
+}
+
+"""
+A build that has to be built again for the target, because the target's build env differs.
+"""
+type LiftRebuild {
+  """Services whose build env differs."""
+  changes: [BuildEnvChange!]!
+
+  """Commit the source build was built from. Null when none was recorded."""
+  gitRef: String
+
+  """
+  Version the build is promoted from. Pass it as createVersion promotedFrom.
+  """
+  sourceVersionId: String!
 }
 
 """
@@ -3258,6 +3307,11 @@ type LocalBuildCliInputs {
 
   """Build commands to run, in order"""
   buildCommands: [String!]
+
+  """
+  Variables to set for the build commands, over the build machine's environment.
+  """
+  buildEnv: [BuildEnvVar!]
 
   """Docker build stage to stop at (`--target`)."""
   dockerTarget: String
@@ -4140,6 +4194,11 @@ type OriginLock {
 
   """The proxy the hostname is locked to."""
   provider: OriginLockProviderEnum!
+
+  """
+  Whether Gantry adds the header in your proxy and sends the hostname's DNS through it. True when the hostname's domain is on Gantry-managed DNS at the provider it is locked to. False means you set up both.
+  """
+  setUpByGantry: Boolean!
 
   """
   The header's value. Keep it secret: anyone with it can skip your proxy.

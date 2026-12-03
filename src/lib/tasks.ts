@@ -100,10 +100,19 @@ export async function executeCliTask(inputs: CliInputs, context: TaskContext): P
   }
 }
 
-function runBuildCommand(dir: string, command: string): Promise<void> {
+function runBuildCommand(
+  dir: string,
+  command: string,
+  buildEnv: Record<string, string>
+): Promise<void> {
   return new Promise((resolve, reject) => {
     const stderrChunks: Buffer[] = []
-    const child = spawn(command, [], { cwd: dir, stdio: 'pipe', shell: true })
+    const child = spawn(command, [], {
+      cwd: dir,
+      stdio: 'pipe',
+      shell: true,
+      env: { ...process.env, ...buildEnv },
+    })
 
     child.stdout.on('data', () => {
       // intentionally empty: drain stdout to prevent backpressure
@@ -157,8 +166,11 @@ async function executeLocalBuild(
   const buildDir = workingDir ? path.join(stagingDir, workingDir) : stagingDir
 
   if (buildCommands && buildCommands.length > 0) {
+    const buildEnv = Object.fromEntries(
+      (inputs.buildEnv ?? []).map(({ name, value }) => [name, value])
+    )
     for (const cmd of buildCommands) {
-      await runBuildCommand(buildDir, cmd)
+      await runBuildCommand(buildDir, cmd, buildEnv)
     }
     outputs.buildCommands = buildCommands.join(' && ')
   }

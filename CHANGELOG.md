@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.3.0](https://github.com/GantryDeploy/cli/compare/v1.2.0...v1.3.0) (2026-12-04)
+
+
+### Features
+
+* **help:** group commands by task in gantry --help (G1259) ([add87d5](https://github.com/GantryDeploy/cli/commit/add87d53a9b3436bb649b9915e0a4e0fef9d71e6))
+* **help:** group commands like the console and name each command's API section (G1302) ([add87d5](https://github.com/GantryDeploy/cli/commit/add87d53a9b3436bb649b9915e0a4e0fef9d71e6))
+* **help:** show what an example prints (G1293) ([add87d5](https://github.com/GantryDeploy/cli/commit/add87d53a9b3436bb649b9915e0a4e0fef9d71e6))
+* **lift:** rebuild for a different build env (G1311) ([add87d5](https://github.com/GantryDeploy/cli/commit/add87d53a9b3436bb649b9915e0a4e0fef9d71e6))
+
+
+### Bug Fixes
+
+* **lift:** send the gantry.yml text with every new version, including preview lifts (G1311) ([add87d5](https://github.com/GantryDeploy/cli/commit/add87d53a9b3436bb649b9915e0a4e0fef9d71e6))
+* **preview:** print the deployed preview's urls from lift --json (G1238) ([#29](https://github.com/GantryDeploy/cli/issues/29)) ([b4dc618](https://github.com/GantryDeploy/cli/commit/b4dc6188b5fe1c5f95dc3be0b4f94b21cc84e552))
+
 ## [1.2.0](https://github.com/GantryDeploy/cli/compare/v1.1.0...v1.2.0) (2026-11-28)
 
 

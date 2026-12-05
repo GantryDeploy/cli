@@ -41,12 +41,29 @@ function optionalStringRecord(value: unknown, path: string): Record<string, stri
   return result
 }
 
+function optionalBuildSecrets(
+  value: unknown,
+  path: string
+): Record<string, { env: string }> | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) throw invalid(path)
+  const result: Record<string, { env: string }> = {}
+  for (const [id, source] of Object.entries(value)) {
+    if (!isRecord(source) || typeof source.env !== 'string' || Object.keys(source).length !== 1) {
+      throw invalid(`${path}.${id}`)
+    }
+    result[id] = { env: source.env }
+  }
+  return result
+}
+
 function readNamedBuild(value: unknown, path: string): NamedBuildConfig {
   if (!isRecord(value) || typeof value.dockerfile !== 'string') throw invalid(path)
   return {
     dockerfile: value.dockerfile,
     working_dir: optionalString(value.working_dir, `${path}.working_dir`),
     args: optionalStringRecord(value.args, `${path}.args`),
+    secrets: optionalBuildSecrets(value.secrets, `${path}.secrets`),
     docker_target: optionalString(value.docker_target, `${path}.docker_target`),
     depends_on: optionalString(value.depends_on, `${path}.depends_on`),
   }

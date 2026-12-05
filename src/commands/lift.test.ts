@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   spawn: vi.fn(),
   printError: vi.fn(),
   printHeading: vi.fn(),
+  printWarning: vi.fn(),
   headCommit: vi.fn(),
   rebuildRefusal: vi.fn(),
 }))
@@ -66,6 +67,7 @@ vi.mock(import('../lib/output'), async (importOriginal) => ({
   ...(await importOriginal()),
   printError: mocks.printError,
   printHeading: mocks.printHeading,
+  printWarning: mocks.printWarning,
 }))
 
 const { GantryApiError } = await import('../lib/client')
@@ -1342,6 +1344,82 @@ describe('lift command', () => {
     const args = mocks.runDocker.mock.calls[0]?.[0] as string[]
     expect(args[args.indexOf('-t') + 1]).toBe('p9ue62-shop-api:v3')
     expect(args).toContain('NODE_ENV=production')
+  })
+
+  describe('with build secrets', () => {
+    const SECRET = 'ghp_R8x2kQ7vN4mZ1pL9wT3c'
+    const SECRETS = {
+      github_token: { env: 'GITHUB_TOKEN' },
+      sentry_auth: { env: 'SENTRY_AUTH_TOKEN' },
+    }
+
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it('passes the secret references to Docker and the values only to redaction', async () => {
+      vi.stubEnv('GITHUB_TOKEN', SECRET)
+      vi.stubEnv('SENTRY_AUTH_TOKEN', 'sntrys_eyJpYXQiOjE3')
+      withSetup({ builds: { web: { dockerfile: 'Dockerfile', secrets: SECRETS } } })
+
+      await lift(['production'])
+
+      const [args, options] = mocks.runDocker.mock.calls[0] as [string[], unknown]
+      expect(args.slice(-5)).toEqual([
+        '--secret',
+        'id=github_token,env=GITHUB_TOKEN',
+        '--secret',
+        'id=sentry_auth,env=SENTRY_AUTH_TOKEN',
+        '.',
+      ])
+      expect(options).toEqual({
+        cwd: `${workingDir}/.gantry`,
+        secretValues: [SECRET, 'sntrys_eyJpYXQiOjE3'],
+      })
+      expect(mocks.printWarning).not.toHaveBeenCalled()
+    })
+
+    it('sends the secret references and never a value to the API', async () => {
+      vi.stubEnv('GITHUB_TOKEN', SECRET)
+      vi.stubEnv('SENTRY_AUTH_TOKEN', SECRET)
+      withSetup({ builds: { web: { dockerfile: 'Dockerfile', secrets: SECRETS } } })
+
+      await lift(['production'])
+
+      expect(calls('CreateVersion')[0][1]).toMatchObject({
+        config: { setup: { builds: { web: { secrets: SECRETS } } } },
+      })
+      expect(calls('StartLiftDeployment')[0][1]).toMatchObject({
+        config: { setup: { builds: { web: { secrets: SECRETS } } } },
+      })
+      expect(mocks.graphqlRequest.mock.calls.length).toBeGreaterThan(2)
+      for (const [query, variables] of mocks.graphqlRequest.mock.calls) {
+        expect(JSON.stringify([query, variables])).not.toContain(SECRET)
+      }
+      expect(JSON.stringify(mocks.runDocker.mock.calls[0][0])).not.toContain(SECRET)
+    })
+
+    it.each([
+      ['unset', undefined],
+      ['empty', ''],
+    ])('warns and still builds when a variable is %s', async (_state, value) => {
+      vi.stubEnv('GITHUB_TOKEN', value)
+      vi.stubEnv('SENTRY_AUTH_TOKEN', SECRET)
+      withSetup({ builds: { web: { dockerfile: 'Dockerfile', secrets: SECRETS } } })
+
+      await lift(['production'])
+
+      expect(mocks.printWarning.mock.calls).toEqual([
+        ['Build "web": GITHUB_TOKEN is not set, so secret "github_token" is empty.'],
+      ])
+      expect(mocks.runDocker).toHaveBeenCalledTimes(1)
+      expect(mocks.runDocker.mock.calls[0][1]).toEqual({
+        cwd: `${workingDir}/.gantry`,
+        secretValues: [SECRET],
+      })
+      expect(calls('StartLiftDeployment')).toHaveLength(1)
+      expect(process.exitCode).toBeUndefined()
+    })
   })
 
   it('tags the image with the version id on a preview, whose builds have no number', async () => {

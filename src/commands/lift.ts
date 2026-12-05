@@ -41,7 +41,7 @@ import { readLiftConfig } from '../lib/lift-config'
 import type { LiftConfig } from '../lib/lift-config'
 import { resolveRenderer, shouldUseFallbackRenderer, type CliRenderer } from '../lib/listr'
 import type { VersionRouteUrl } from '../lib/live-urls'
-import { printError } from '../lib/output'
+import { printError, printWarning } from '../lib/output'
 import { findConfigPath } from '../lib/project-identity'
 import { parseCliVarFlags, resolveYaml } from '../lib/resolve-yaml'
 import type { VersionDnsRecord } from '../lib/routing-wait'
@@ -234,6 +234,23 @@ function topoSortBuilds(builds: Record<string, NamedBuildConfig>): [string, Name
   }
 
   return queue.map((name) => [name, builds[name]])
+}
+
+function unsetBuildSecretWarnings(builds: Record<string, NamedBuildConfig>): string[] {
+  return Object.entries(builds).flatMap(([buildName, build]) =>
+    Object.entries(build.secrets ?? {})
+      .filter(([, { env }]) => !process.env[env])
+      .map(
+        ([id, { env }]) => `Build "${buildName}": ${env} is not set, so secret "${id}" is empty.`
+      )
+  )
+}
+
+function buildSecretValues(build: NamedBuildConfig): string[] {
+  return Object.values(build.secrets ?? {}).flatMap(({ env }) => {
+    const value = process.env[env]
+    return value ? [value] : []
+  })
 }
 
 export function envBlockedTitle(paths: string[]): string {
@@ -469,6 +486,10 @@ export async function runLift(args: RunLiftArgs): Promise<void> {
 
   const setupCommands = config.setup?.commands
 
+  for (const warning of unsetBuildSecretWarnings(config.setup?.builds ?? {})) {
+    printWarning(warning)
+  }
+
   try {
     const tasks = new Listr<LiftContext, CliRenderer>(
       [
@@ -573,9 +594,13 @@ export async function runLift(args: RunLiftArgs): Promise<void> {
                 architecture,
                 target: buildConfig.docker_target,
                 buildArgs: buildConfig.args,
+                secrets: buildConfig.secrets,
               })
 
-              await runDocker(dockerArgs, { cwd: buildDir })
+              await runDocker(dockerArgs, {
+                cwd: buildDir,
+                secretValues: buildSecretValues(buildConfig),
+              })
               ctx.builtImageTags.set(buildName, localTag)
             }
 

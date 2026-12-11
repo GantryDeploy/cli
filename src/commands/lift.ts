@@ -14,6 +14,16 @@ import type {
   StartLiftDeploymentMutation,
   StartLiftDeploymentMutationVariables,
 } from '../generated/graphql'
+import {
+  checkSecretStoreRefs,
+  declaredBuildSecrets,
+  dockerBuildSecrets,
+  emptySecretStore,
+  readSecretStore,
+  readsSecretStore,
+  unsetBuildSecretWarnings,
+} from '../lib/build-secrets'
+import type { SecretStoreValues } from '../lib/build-secrets'
 import { formatApiError, graphqlRequest } from '../lib/client'
 import { globalCwd } from '../lib/command-options'
 import {
@@ -154,6 +164,7 @@ interface LiftContext {
   projectId?: string
   projectSlug?: string
   builtImageTags?: Map<string, string>
+  secretStore?: SecretStoreValues
   primaryDeployment?: StartedDeployment
   failedServices?: { id: string; name: string; message: string }[]
   routeUrls?: VersionRouteUrl[]
@@ -234,23 +245,6 @@ function topoSortBuilds(builds: Record<string, NamedBuildConfig>): [string, Name
   }
 
   return queue.map((name) => [name, builds[name]])
-}
-
-function unsetBuildSecretWarnings(builds: Record<string, NamedBuildConfig>): string[] {
-  return Object.entries(builds).flatMap(([buildName, build]) =>
-    Object.entries(build.secrets ?? {})
-      .filter(([, { env }]) => !process.env[env])
-      .map(
-        ([id, { env }]) => `Build "${buildName}": ${env} is not set, so secret "${id}" is empty.`
-      )
-  )
-}
-
-function buildSecretValues(build: NamedBuildConfig): string[] {
-  return Object.values(build.secrets ?? {}).flatMap(({ env }) => {
-    const value = process.env[env]
-    return value ? [value] : []
-  })
 }
 
 export function envBlockedTitle(paths: string[]): string {
@@ -486,7 +480,8 @@ export async function runLift(args: RunLiftArgs): Promise<void> {
 
   const setupCommands = config.setup?.commands
 
-  for (const warning of unsetBuildSecretWarnings(config.setup?.builds ?? {})) {
+  const declaredSecrets = declaredBuildSecrets(rawConfig, envKey)
+  for (const warning of unsetBuildSecretWarnings(declaredSecrets)) {
     printWarning(warning)
   }
 
@@ -543,6 +538,17 @@ export async function runLift(args: RunLiftArgs): Promise<void> {
         },
 
         {
+          title: 'Read build secrets',
+          enabled: () => readsSecretStore(declaredSecrets),
+          task: async (ctx) => {
+            if (!ctx.versionId) throw new Error('Build secrets read before the version exists')
+            const store = await readSecretStore(ctx.versionId)
+            checkSecretStoreRefs(declaredSecrets, store)
+            ctx.secretStore = store
+          },
+        },
+
+        {
           title: 'Run setup commands',
           enabled: () => !!setupCommands,
           task: async (_ctx, task) => {
@@ -588,18 +594,23 @@ export async function runLift(args: RunLiftArgs): Promise<void> {
                 throw new Error(`The deployment plan has no CPU architecture for ${buildName}`)
               }
 
+              const secrets = dockerBuildSecrets(
+                buildConfig.secrets ?? {},
+                ctx.secretStore ?? emptySecretStore()
+              )
               const dockerArgs = buildDockerBuildArgs({
                 tag: localTag,
                 dockerfile: buildConfig.dockerfile,
                 architecture,
                 target: buildConfig.docker_target,
                 buildArgs: buildConfig.args,
-                secrets: buildConfig.secrets,
+                secrets: secrets.secrets,
               })
 
               await runDocker(dockerArgs, {
                 cwd: buildDir,
-                secretValues: buildSecretValues(buildConfig),
+                secretValues: secrets.values,
+                env: secrets.env,
               })
               ctx.builtImageTags.set(buildName, localTag)
             }
@@ -665,6 +676,7 @@ export async function runLift(args: RunLiftArgs): Promise<void> {
                 cwd: workingDir,
                 force: options.force,
                 delete: options.delete,
+                secretStore: ctx.secretStore,
               },
               isCancelling: () => cancelling,
               onFailure: (subCtx, failure) => {

@@ -45,7 +45,8 @@ describe('readLiftConfig', () => {
   it('keeps a named build secrets map as given', () => {
     const secrets = {
       github_token: { env: 'GITHUB_TOKEN' },
-      'npm.registry-token': { env: 'NPM_TOKEN' },
+      'npm.registry-token': { ref: 'mindsize-ci:NPM_TOKEN' },
+      sentry_dsn: { insecure: 'https://k3y@o12.ingest.sentry.io/41' },
     }
 
     const config = readLiftConfig({

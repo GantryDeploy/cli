@@ -341,6 +341,22 @@ describe('runDocker', () => {
     expect(child.stdinData()).toBe('')
   })
 
+  it("sets extra variables over this process's environment for docker only", async () => {
+    vi.stubEnv('HOME', '/Users/builder')
+    spawnReturning(exitWith(0))
+
+    await runDocker(['build', '.'], {
+      cwd: '/work',
+      env: { GANTRY_BUILD_SECRET_0: 'cms_live_7Hq2Zp4Vx9Lm3Rt8' },
+    })
+
+    const env = (mockSpawn.mock.calls[0][2] as { env: NodeJS.ProcessEnv }).env
+    expect(env.GANTRY_BUILD_SECRET_0).toBe('cms_live_7Hq2Zp4Vx9Lm3Rt8')
+    expect(env.HOME).toBe('/Users/builder')
+    expect(process.env.GANTRY_BUILD_SECRET_0).toBeUndefined()
+    vi.unstubAllEnvs()
+  })
+
   it('writes input to stdin', async () => {
     const child = spawnReturning(exitWith(0))
 

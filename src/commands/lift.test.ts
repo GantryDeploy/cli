@@ -33,6 +33,11 @@ const mocks = vi.hoisted(() => ({
   printWarning: vi.fn(),
   headCommit: vi.fn(),
   rebuildRefusal: vi.fn(),
+  readAwsSecretDocuments: vi.fn(),
+}))
+
+vi.mock('../lib/clouds/aws-build-secrets', () => ({
+  readAwsSecretDocuments: mocks.readAwsSecretDocuments,
 }))
 
 vi.mock('child_process', () => ({ spawn: mocks.spawn }))
@@ -903,6 +908,7 @@ describe('lift command', () => {
     architecture: null,
     buildArgs: null,
     buildEnv: null,
+    buildSecrets: null,
   }
 
   const CONTAINER_PUSH_INPUTS: ContainerPushInputs = {
@@ -1375,8 +1381,10 @@ describe('lift command', () => {
       expect(options).toEqual({
         cwd: `${workingDir}/.gantry`,
         secretValues: [SECRET, 'sntrys_eyJpYXQiOjE3'],
+        env: {},
       })
       expect(mocks.printWarning).not.toHaveBeenCalled()
+      expect(calls('BuildSecretAccess')).toEqual([])
     })
 
     it('sends the secret references and never a value to the API', async () => {
@@ -1410,15 +1418,171 @@ describe('lift command', () => {
       await lift(['production'])
 
       expect(mocks.printWarning.mock.calls).toEqual([
-        ['Build "web": GITHUB_TOKEN is not set, so secret "github_token" is empty.'],
+        ['Build "web": GITHUB_TOKEN is not set, so build secret "github_token" is empty.'],
       ])
       expect(mocks.runDocker).toHaveBeenCalledTimes(1)
       expect(mocks.runDocker.mock.calls[0][1]).toEqual({
         cwd: `${workingDir}/.gantry`,
         secretValues: [SECRET],
+        env: {},
       })
       expect(calls('StartLiftDeployment')).toHaveLength(1)
       expect(process.exitCode).toBeUndefined()
+    })
+
+    describe('from the secret store and in plain text', () => {
+      const STORE_SECRET = 'cms_live_7Hq2Zp4Vx9Lm3Rt8'
+      const STORE_SECRETS = {
+        github_token: { ref: 'mindsize-ci:GITHUB_TOKEN' },
+        sentry_dsn: { insecure: 'https://k3y@o12.ingest.sentry.io/41' },
+      }
+
+      beforeEach(() => {
+        handlers.BuildSecretAccess = () => ({
+          buildSecretAccess: {
+            provider: 'aws',
+            aws: {
+              credentials: {
+                accessKeyId: 'ASIAEXAMPLEKEY',
+                secretAccessKey: 'session-secret',
+                sessionToken: 'session-token',
+              },
+              secrets: [
+                {
+                  name: 'mindsize-ci',
+                  region: 'us-east-1',
+                  secretArn:
+                    'arn:aws:secretsmanager:us-east-1:123456789012:secret:mindsize-ci-Ab12',
+                },
+              ],
+            },
+          },
+        })
+        mocks.readAwsSecretDocuments.mockResolvedValue(
+          new Map([['mindsize-ci', { GITHUB_TOKEN: STORE_SECRET }]])
+        )
+      })
+
+      it('reads the store once for the created version and hands the values to docker only', async () => {
+        withSetup({ builds: { web: { dockerfile: 'Dockerfile', secrets: STORE_SECRETS } } })
+
+        await lift(['production'])
+
+        expect(calls('BuildSecretAccess')).toHaveLength(1)
+        expect(calls('BuildSecretAccess')[0][1]).toEqual({ versionId: 'ver_1' })
+        const [args, options] = mocks.runDocker.mock.calls[0] as [string[], unknown]
+        expect(args.slice(-5)).toEqual([
+          '--secret',
+          'id=github_token,env=GANTRY_BUILD_SECRET_0',
+          '--secret',
+          'id=sentry_dsn,env=GANTRY_BUILD_SECRET_1',
+          '.',
+        ])
+        expect(options).toEqual({
+          cwd: `${workingDir}/.gantry`,
+          secretValues: [STORE_SECRET, 'https://k3y@o12.ingest.sentry.io/41'],
+          env: {
+            GANTRY_BUILD_SECRET_0: STORE_SECRET,
+            GANTRY_BUILD_SECRET_1: 'https://k3y@o12.ingest.sentry.io/41',
+          },
+        })
+        for (const [query, variables] of mocks.graphqlRequest.mock.calls) {
+          expect(JSON.stringify([query, variables])).not.toContain(STORE_SECRET)
+        }
+        expect(JSON.stringify(args)).not.toContain(STORE_SECRET)
+      })
+
+      it('hands the store to the service build steps', async () => {
+        mocks.resolveYaml.mockResolvedValue(
+          resolved({
+            type: 'project',
+            services: {
+              site: {
+                build: {
+                  commands: 'npm run build',
+                  secrets: { CMS_API_KEY: { ref: 'mindsize-ci:GITHUB_TOKEN' } },
+                },
+              },
+            },
+            environments: { production: {} },
+          })
+        )
+        const step = {
+          ...PENDING_STEP,
+          id: 'step_local-build',
+          cliTask: 'local-build',
+          cliInputs: LOCAL_BUILD_INPUTS,
+        }
+        handlers.ClaimStep = () => ({ claimStep: { success: true, step } })
+        sequence(
+          [],
+          [deployment({ steps: [step] })],
+          [deployment({ status: 'COMPLETE' }), ROUTING_PENDING]
+        )
+        mocks.executeCliTask.mockResolvedValue({
+          outputs: { localBuild: { serviceName: 'web', success: true } },
+        })
+
+        await lift(['production'])
+
+        expect(mocks.executeCliTask.mock.calls[0]?.[1]).toMatchObject({
+          secretStore: new Map([['mindsize-ci', { GITHUB_TOKEN: STORE_SECRET }]]),
+        })
+      })
+
+      it('stops before any build when the store cannot be read', async () => {
+        mocks.readAwsSecretDocuments.mockRejectedValue(
+          new Error('There was an error while reading secret mindsize-ci.')
+        )
+        withSetup({ builds: { web: { dockerfile: 'Dockerfile', secrets: STORE_SECRETS } } })
+
+        await lift(['production']).catch(() => undefined)
+
+        expect(mocks.runDocker).not.toHaveBeenCalled()
+        expect(calls('StartLiftDeployment')).toEqual([])
+      })
+
+      it('stops before any build when a read secret lacks a referenced key', async () => {
+        mocks.readAwsSecretDocuments.mockResolvedValue(
+          new Map([['mindsize-ci', { NPM_TOKEN: STORE_SECRET }]])
+        )
+        withSetup({ builds: { web: { dockerfile: 'Dockerfile', secrets: STORE_SECRETS } } })
+
+        await lift(['production']).catch(() => undefined)
+
+        expect(mocks.printError).toHaveBeenCalledWith(
+          expect.stringContaining('Build secret github_token: mindsize-ci has no key GITHUB_TOKEN.')
+        )
+        expect(mocks.runDocker).not.toHaveBeenCalled()
+        expect(calls('StartLiftDeployment')).toEqual([])
+      })
+
+      it('warns about an unset variable on a service build', async () => {
+        vi.stubEnv('NPM_TOKEN', undefined)
+        mocks.resolveYaml.mockResolvedValue(
+          resolved({
+            type: 'project',
+            services: {
+              site: {
+                build: { commands: 'npm ci', secrets: { NPM_TOKEN: { env: 'CI_NPM_TOKEN' } } },
+              },
+            },
+            environments: {
+              production: {
+                services: {
+                  site: { build: { secrets: { NPM_TOKEN: { env: 'NPM_TOKEN' } } } },
+                },
+              },
+            },
+          })
+        )
+
+        await lift(['production'])
+
+        expect(mocks.printWarning.mock.calls).toEqual([
+          ['Service "site": NPM_TOKEN is not set, so build secret "NPM_TOKEN" is empty.'],
+        ])
+      })
     })
   })
 

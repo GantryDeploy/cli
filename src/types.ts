@@ -1,3 +1,5 @@
+import type { BuildSecretSource } from './lib/build-secrets'
+
 /** A single error produced by parsing or resolving a `gantry.yml`. */
 export interface ResolutionError {
   code: string
@@ -55,8 +57,8 @@ export interface NamedBuildConfig {
   /** Build context directory */
   working_dir?: string
   args?: Record<string, string>
-  /** BuildKit secret id to the build machine's environment variable that holds its value. */
-  secrets?: Record<string, { env: string }>
+  /** BuildKit secret id to where its value comes from. */
+  secrets?: Record<string, BuildSecretSource>
   /** Passed to `docker build --target`. */
   docker_target?: string
   /** Name of another build in setup.builds that must complete first */

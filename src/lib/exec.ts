@@ -5,6 +5,8 @@ export interface RunDockerOptions {
   input?: string
   /** Values of the build's secrets, masked in the error output at any length. */
   secretValues?: string[]
+  /** Set over this process's environment for docker only, such as the variables `--secret` reads. */
+  env?: Record<string, string>
 }
 
 export interface DockerBuildArgsOptions {
@@ -145,27 +147,31 @@ function escapeRegExp(value: string): string {
 }
 
 /**
- * Masks each exact occurrence of a build-arg or secret value, including inside a longer string.
- * This guards against accidental disclosure only: a transformed value (base64, URL-encoded) or
- * one the build's own output splits across lines still shows, so a Dockerfile must never print
- * a secret. Longest values go first in the alternation, so a short value inside a longer secret
- * cannot mask part of it and leave the rest showing.
+ * Masks each exact occurrence of a secret value, including inside a longer string, then keeps the
+ * output's tail. This guards against accidental disclosure only: a transformed value (base64,
+ * URL-encoded) or one the build's own output splits across lines still shows, so a build must
+ * never print a secret. Longest values go first in the alternation, so a short value inside a
+ * longer secret cannot mask part of it and leave the rest showing.
  */
-function sanitizeStderr(stderr: string, args: string[], secretValues: string[]): string {
-  const values = new Set([
-    ...buildArgValues(args).filter((value) => value.length >= MIN_MASKED_VALUE_LENGTH),
-    ...secretValues.filter((value) => value.length > 0),
-  ])
-  let sanitized = stderr
+export function maskSecretOutput(output: string, secretValues: string[]): string {
+  const values = new Set(secretValues.filter((value) => value.length > 0))
+  let masked = output
   if (values.size > 0) {
     const pattern = [...values]
       .sort((a, b) => b.length - a.length)
       .map(escapeRegExp)
       .join('|')
-    sanitized = sanitized.replace(new RegExp(pattern, 'g'), REDACTED)
+    masked = masked.replace(new RegExp(pattern, 'g'), REDACTED)
   }
-  sanitized = sanitized.trim()
-  return sanitized.length > STDERR_TAIL_CHARS ? sanitized.slice(-STDERR_TAIL_CHARS) : sanitized
+  masked = masked.trim()
+  return masked.length > STDERR_TAIL_CHARS ? masked.slice(-STDERR_TAIL_CHARS) : masked
+}
+
+function sanitizeStderr(stderr: string, args: string[], secretValues: string[]): string {
+  return maskSecretOutput(stderr, [
+    ...buildArgValues(args).filter((value) => value.length >= MIN_MASKED_VALUE_LENGTH),
+    ...secretValues,
+  ])
 }
 
 /**
@@ -174,13 +180,18 @@ function sanitizeStderr(stderr: string, args: string[], secretValues: string[]):
  */
 export function runDocker(
   args: string[],
-  { cwd, input, secretValues = [] }: RunDockerOptions
+  { cwd, input, secretValues = [], env }: RunDockerOptions
 ): Promise<void> {
   const command = ['docker', ...redactDockerArgs(args)].join(' ')
 
   return new Promise((resolve, reject) => {
     const stderrChunks: Buffer[] = []
-    const child = spawn('docker', args, { cwd, stdio: 'pipe', shell: false })
+    const child = spawn('docker', args, {
+      cwd,
+      stdio: 'pipe',
+      shell: false,
+      ...(env ? { env: { ...process.env, ...env } } : {}),
+    })
 
     child.stdout.on('data', () => {
       // intentionally empty: drain stdout to prevent backpressure

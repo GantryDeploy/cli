@@ -1,5 +1,7 @@
 import type { NamedBuildConfig } from '../types'
 
+import { readBuildSecretSource } from './build-secrets'
+import type { BuildSecretSource } from './build-secrets'
 import { isRecord } from './is-record'
 
 export interface LiftSetup {
@@ -44,15 +46,14 @@ function optionalStringRecord(value: unknown, path: string): Record<string, stri
 function optionalBuildSecrets(
   value: unknown,
   path: string
-): Record<string, { env: string }> | undefined {
+): Record<string, BuildSecretSource> | undefined {
   if (value === undefined) return undefined
   if (!isRecord(value)) throw invalid(path)
-  const result: Record<string, { env: string }> = {}
-  for (const [id, source] of Object.entries(value)) {
-    if (!isRecord(source) || typeof source.env !== 'string' || Object.keys(source).length !== 1) {
-      throw invalid(`${path}.${id}`)
-    }
-    result[id] = { env: source.env }
+  const result: Record<string, BuildSecretSource> = {}
+  for (const [id, entry] of Object.entries(value)) {
+    const source = readBuildSecretSource(entry)
+    if (!source) throw invalid(`${path}.${id}`)
+    result[id] = source
   }
   return result
 }

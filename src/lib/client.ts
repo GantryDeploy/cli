@@ -149,8 +149,14 @@ async function buildResponseError(
       'Invalid or expired API token. Run `gantry login`, or check GANTRY_API_TOKEN.'
     )
   }
+  // The API refuses a token or permission with GraphQL errors, handled above, so a bare 403 says nothing about permission.
   if (status === 403) {
-    return new AuthenticationError('Access denied. You may not have permission for this action.')
+    return new GantryApiError(
+      `An unknown ${String(status)} error has occurred. (HTTP ${String(status)})`,
+      undefined,
+      status,
+      bodySnippet
+    )
   }
 
   const statusMessages: Record<number, string> = {

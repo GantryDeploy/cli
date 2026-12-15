@@ -4,8 +4,7 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: '06:00'
       timezone: America/Chicago
     # Skip versions published in the last week, so a compromised release has time
@@ -20,26 +19,21 @@ updates:
     commit-message:
       prefix: deps
       prefix-development: chore
-    # Packages that must move together get their own groups, majors included, so a
-    # major bump never arrives split across PRs that can't install on their own.
+    # Majors are included, so each group is one PR. The group name ends up in the
+    # PR title, which is the changelog line. Dependabot ranks a `dependency-type`
+    # group above a wildcard pattern, so a group that must win over the two below
+    # has to name its packages exactly.
     groups:
-      vitest:
-        applies-to: version-updates
-        patterns: ['vitest', '@vitest/*']
-      graphql-codegen:
-        applies-to: version-updates
-        patterns: ['@graphql-codegen/*']
+      # A runtime package and its dev-only types, which must move together.
       archiver:
         applies-to: version-updates
         patterns: ['archiver', '@types/archiver']
-      production:
+      runtime-dependencies:
         applies-to: version-updates
         dependency-type: production
-        update-types: [minor, patch]
-      development:
+      dev-dependencies:
         applies-to: version-updates
         dependency-type: development
-        update-types: [minor, patch]
       security:
         applies-to: security-updates
         patterns: ['*']

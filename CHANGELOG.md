@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.4.0](https://github.com/GantryDeploy/cli/compare/v1.3.0...v1.4.0) (2026-12-15)
+
+
+### Features
+
+* **lift:** pass secrets to a service's build commands with build.secrets (G1436) ([8d7e6f6](https://github.com/GantryDeploy/cli/commit/8d7e6f662298fa283262f18340edde4cafd0e487))
+* **lift:** read build secrets from the environment, the secret store or gantry.yml (G1424 G1436) ([#41](https://github.com/GantryDeploy/cli/issues/41)) ([8d7e6f6](https://github.com/GantryDeploy/cli/commit/8d7e6f662298fa283262f18340edde4cafd0e487))
+* **lift:** rebuild when a build secret's source differs between environments (G1436) ([8d7e6f6](https://github.com/GantryDeploy/cli/commit/8d7e6f662298fa283262f18340edde4cafd0e487))
+* **lift:** refuse a build secret that can't be read before any build starts (G1436) ([8d7e6f6](https://github.com/GantryDeploy/cli/commit/8d7e6f662298fa283262f18340edde4cafd0e487))
+
+
+### Bug Fixes
+
+* **client:** report a 403 without a GraphQL error as an unknown error, not a permission problem (G1442) ([8d7e6f6](https://github.com/GantryDeploy/cli/commit/8d7e6f662298fa283262f18340edde4cafd0e487))
+
+
+### Dependencies
+
+* bump minimatch to 11.0.13 for GHSA-3924-r96c-gp9w (G1436) ([8d7e6f6](https://github.com/GantryDeploy/cli/commit/8d7e6f662298fa283262f18340edde4cafd0e487))
+* bump ora to 10.0.0 ([a9ecddc](https://github.com/GantryDeploy/cli/commit/a9ecddc9c8b11e8305f8ad8fdfa37805fac9423a))
+* bump the runtime-dependencies group with 5 updates ([#46](https://github.com/GantryDeploy/cli/issues/46)) ([edba8f0](https://github.com/GantryDeploy/cli/commit/edba8f0f4b9a4ed2794e4b42c9cd14bd7f9e96e0))
+
 ## [1.3.0](https://github.com/GantryDeploy/cli/compare/v1.2.0...v1.3.0) (2026-12-04)
 
 

@@ -5,3 +5,15 @@ src/commands/databases-server.test.ts:generic-api-key:200
 src/commands/databases-server.test.ts:generic-api-key:214
 src/lib/client-identity.test.ts:generic-api-key:61
 src/lib/client-identity.test.ts:generic-api-key:62
+src/commands/lift.test.ts:generic-api-key:1350
+src/commands/lift.test.ts:generic-api-key:1356
+src/commands/lift.test.ts:generic-api-key:1362
+src/commands/lift.test.ts:generic-api-key:1368
+src/commands/lift.test.ts:generic-api-key:1377
+src/commands/lift.test.ts:generic-api-key:1383
+src/commands/lift.test.ts:generic-api-key:1455
+src/lib/build-secrets.test.ts:generic-api-key:110
+src/lib/build-secrets.test.ts:generic-api-key:136
+src/lib/exec.test.ts:generic-api-key:375
+src/lib/exec.test.ts:generic-api-key:391
+src/lib/tasks.test.ts:generic-api-key:989

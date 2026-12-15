@@ -1,5 +1,7 @@
 import type { NamedBuildConfig } from '../types'
 
+import { readBuildSecretSource } from './build-secrets'
+import type { BuildSecretSource } from './build-secrets'
 import { isRecord } from './is-record'
 
 export interface LiftSetup {
@@ -41,12 +43,28 @@ function optionalStringRecord(value: unknown, path: string): Record<string, stri
   return result
 }
 
+function optionalBuildSecrets(
+  value: unknown,
+  path: string
+): Record<string, BuildSecretSource> | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) throw invalid(path)
+  const result: Record<string, BuildSecretSource> = {}
+  for (const [id, entry] of Object.entries(value)) {
+    const source = readBuildSecretSource(entry)
+    if (!source) throw invalid(`${path}.${id}`)
+    result[id] = source
+  }
+  return result
+}
+
 function readNamedBuild(value: unknown, path: string): NamedBuildConfig {
   if (!isRecord(value) || typeof value.dockerfile !== 'string') throw invalid(path)
   return {
     dockerfile: value.dockerfile,
     working_dir: optionalString(value.working_dir, `${path}.working_dir`),
     args: optionalStringRecord(value.args, `${path}.args`),
+    secrets: optionalBuildSecrets(value.secrets, `${path}.secrets`),
     docker_target: optionalString(value.docker_target, `${path}.docker_target`),
     depends_on: optionalString(value.depends_on, `${path}.depends_on`),
   }

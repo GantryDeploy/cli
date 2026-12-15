@@ -14,6 +14,16 @@ import type {
   StartLiftDeploymentMutation,
   StartLiftDeploymentMutationVariables,
 } from '../generated/graphql'
+import {
+  checkSecretStoreRefs,
+  declaredBuildSecrets,
+  dockerBuildSecrets,
+  emptySecretStore,
+  readSecretStore,
+  readsSecretStore,
+  unsetBuildSecretWarnings,
+} from '../lib/build-secrets'
+import type { SecretStoreValues } from '../lib/build-secrets'
 import { formatApiError, graphqlRequest } from '../lib/client'
 import { globalCwd } from '../lib/command-options'
 import {
@@ -41,7 +51,7 @@ import { readLiftConfig } from '../lib/lift-config'
 import type { LiftConfig } from '../lib/lift-config'
 import { resolveRenderer, shouldUseFallbackRenderer, type CliRenderer } from '../lib/listr'
 import type { VersionRouteUrl } from '../lib/live-urls'
-import { printError } from '../lib/output'
+import { printError, printWarning } from '../lib/output'
 import { findConfigPath } from '../lib/project-identity'
 import { parseCliVarFlags, resolveYaml } from '../lib/resolve-yaml'
 import type { VersionDnsRecord } from '../lib/routing-wait'
@@ -154,6 +164,7 @@ interface LiftContext {
   projectId?: string
   projectSlug?: string
   builtImageTags?: Map<string, string>
+  secretStore?: SecretStoreValues
   primaryDeployment?: StartedDeployment
   failedServices?: { id: string; name: string; message: string }[]
   routeUrls?: VersionRouteUrl[]
@@ -469,6 +480,11 @@ export async function runLift(args: RunLiftArgs): Promise<void> {
 
   const setupCommands = config.setup?.commands
 
+  const declaredSecrets = declaredBuildSecrets(rawConfig, envKey)
+  for (const warning of unsetBuildSecretWarnings(declaredSecrets)) {
+    printWarning(warning)
+  }
+
   try {
     const tasks = new Listr<LiftContext, CliRenderer>(
       [
@@ -522,6 +538,17 @@ export async function runLift(args: RunLiftArgs): Promise<void> {
         },
 
         {
+          title: 'Read build secrets',
+          enabled: () => readsSecretStore(declaredSecrets),
+          task: async (ctx) => {
+            if (!ctx.versionId) throw new Error('Build secrets read before the version exists')
+            const store = await readSecretStore(ctx.versionId)
+            checkSecretStoreRefs(declaredSecrets, store)
+            ctx.secretStore = store
+          },
+        },
+
+        {
           title: 'Run setup commands',
           enabled: () => !!setupCommands,
           task: async (_ctx, task) => {
@@ -567,15 +594,24 @@ export async function runLift(args: RunLiftArgs): Promise<void> {
                 throw new Error(`The deployment plan has no CPU architecture for ${buildName}`)
               }
 
+              const secrets = dockerBuildSecrets(
+                buildConfig.secrets ?? {},
+                ctx.secretStore ?? emptySecretStore()
+              )
               const dockerArgs = buildDockerBuildArgs({
                 tag: localTag,
                 dockerfile: buildConfig.dockerfile,
                 architecture,
                 target: buildConfig.docker_target,
                 buildArgs: buildConfig.args,
+                secrets: secrets.secrets,
               })
 
-              await runDocker(dockerArgs, { cwd: buildDir })
+              await runDocker(dockerArgs, {
+                cwd: buildDir,
+                secretValues: secrets.values,
+                env: secrets.env,
+              })
               ctx.builtImageTags.set(buildName, localTag)
             }
 
@@ -640,6 +676,7 @@ export async function runLift(args: RunLiftArgs): Promise<void> {
                 cwd: workingDir,
                 force: options.force,
                 delete: options.delete,
+                secretStore: ctx.secretStore,
               },
               isCancelling: () => cancelling,
               onFailure: (subCtx, failure) => {

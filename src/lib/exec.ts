@@ -3,6 +3,10 @@ import { spawn } from 'child_process'
 export interface RunDockerOptions {
   cwd: string
   input?: string
+  /** Values of the build's secrets, masked in the error output at any length. */
+  secretValues?: string[]
+  /** Set over this process's environment for docker only, such as the variables `--secret` reads. */
+  env?: Record<string, string>
 }
 
 export interface DockerBuildArgsOptions {
@@ -11,6 +15,7 @@ export interface DockerBuildArgsOptions {
   architecture: string
   target?: string
   buildArgs?: Record<string, string>
+  secrets?: Record<string, { env: string }>
   context?: string
 }
 
@@ -37,6 +42,8 @@ const IMAGE_REFERENCE = new RegExp(`^(${NAME})(?::${TAG})?(?:@${DIGEST})?$`)
 const MAX_NAME_LENGTH = 255
 
 const BUILD_TARGET = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
+// Gantry's supported subset of Docker's secret id grammar, safe inside `id=…,env=…`.
+const BUILD_SECRET_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
 
 export function isValidImageReference(reference: string): boolean {
   const match = IMAGE_REFERENCE.exec(reference)
@@ -73,6 +80,7 @@ export function buildDockerBuildArgs({
   architecture,
   target,
   buildArgs,
+  secrets,
   context = '.',
 }: DockerBuildArgsOptions): string[] {
   assertValidImageReference(tag, 'image tag')
@@ -98,6 +106,20 @@ export function buildDockerBuildArgs({
     args.push('--build-arg', `${key}=${value}`)
   }
 
+  for (const [id, { env }] of Object.entries(secrets ?? {})) {
+    if (!BUILD_SECRET_ID.test(id)) {
+      throw new Error(
+        `Invalid Docker build secret id "${id}": must match ${BUILD_SECRET_ID.source}`
+      )
+    }
+    if (!BUILD_ARG_KEY.test(env)) {
+      throw new Error(
+        `Invalid environment variable name "${env}" for build secret "${id}": must match ${BUILD_ARG_KEY.source}`
+      )
+    }
+    args.push('--secret', `id=${id},env=${env}`)
+  }
+
   args.push(context)
   return args
 }
@@ -120,26 +142,56 @@ function buildArgValues(args: string[]): string[] {
   })
 }
 
-function sanitizeStderr(stderr: string, args: string[]): string {
-  let sanitized = stderr
-  for (const value of buildArgValues(args)) {
-    if (value.length >= MIN_MASKED_VALUE_LENGTH) {
-      sanitized = sanitized.split(value).join(REDACTED)
-    }
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Masks each exact occurrence of a secret value, including inside a longer string, then keeps the
+ * output's tail. This guards against accidental disclosure only: a transformed value (base64,
+ * URL-encoded) or one the build's own output splits across lines still shows, so a build must
+ * never print a secret. Longest values go first in the alternation, so a short value inside a
+ * longer secret cannot mask part of it and leave the rest showing.
+ */
+export function maskSecretOutput(output: string, secretValues: string[]): string {
+  const values = new Set(secretValues.filter((value) => value.length > 0))
+  let masked = output
+  if (values.size > 0) {
+    const pattern = [...values]
+      .sort((a, b) => b.length - a.length)
+      .map(escapeRegExp)
+      .join('|')
+    masked = masked.replace(new RegExp(pattern, 'g'), REDACTED)
   }
-  return sanitized.length > STDERR_TAIL_CHARS ? sanitized.slice(-STDERR_TAIL_CHARS) : sanitized
+  masked = masked.trim()
+  return masked.length > STDERR_TAIL_CHARS ? masked.slice(-STDERR_TAIL_CHARS) : masked
+}
+
+function sanitizeStderr(stderr: string, args: string[], secretValues: string[]): string {
+  return maskSecretOutput(stderr, [
+    ...buildArgValues(args).filter((value) => value.length >= MIN_MASKED_VALUE_LENGTH),
+    ...secretValues,
+  ])
 }
 
 /**
  * Run the docker CLI without a shell. Errors never carry `input` (it is how
- * secrets such as registry passwords are passed) and mask build-arg values.
+ * secrets such as registry passwords are passed) and mask build-arg and secret values.
  */
-export function runDocker(args: string[], { cwd, input }: RunDockerOptions): Promise<void> {
+export function runDocker(
+  args: string[],
+  { cwd, input, secretValues = [], env }: RunDockerOptions
+): Promise<void> {
   const command = ['docker', ...redactDockerArgs(args)].join(' ')
 
   return new Promise((resolve, reject) => {
     const stderrChunks: Buffer[] = []
-    const child = spawn('docker', args, { cwd, stdio: 'pipe', shell: false })
+    const child = spawn('docker', args, {
+      cwd,
+      stdio: 'pipe',
+      shell: false,
+      ...(env ? { env: { ...process.env, ...env } } : {}),
+    })
 
     child.stdout.on('data', () => {
       // intentionally empty: drain stdout to prevent backpressure
@@ -163,7 +215,7 @@ export function runDocker(args: string[], { cwd, input }: RunDockerOptions): Pro
       ]
       // With stdin in play the output could echo the secret back, so it is dropped.
       if (input === undefined) {
-        const stderr = sanitizeStderr(Buffer.concat(stderrChunks).toString().trim(), args)
+        const stderr = sanitizeStderr(Buffer.concat(stderrChunks).toString(), args, secretValues)
         if (stderr) details.push(`Output:\n${stderr}`)
       }
       reject(new Error(details.join('\n')))

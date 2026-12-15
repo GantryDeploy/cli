@@ -42,6 +42,45 @@ describe('readLiftConfig', () => {
     })
   })
 
+  it('keeps a named build secrets map as given', () => {
+    const secrets = {
+      github_token: { env: 'GITHUB_TOKEN' },
+      'npm.registry-token': { ref: 'mindsize-ci:NPM_TOKEN' },
+      sentry_dsn: { insecure: 'https://k3y@o12.ingest.sentry.io/41' },
+    }
+
+    const config = readLiftConfig({
+      environments: { production: {} },
+      setup: { builds: { web: { dockerfile: 'Dockerfile', secrets } } },
+    })
+
+    expect(config.setup?.builds?.web.secrets).toEqual(secrets)
+  })
+
+  it('names an invalid secrets map', () => {
+    expect(() =>
+      readLiftConfig({
+        environments: {},
+        setup: { builds: { web: { dockerfile: 'Dockerfile', secrets: ['github_token'] } } },
+      })
+    ).toThrow('The resolved project config has an invalid "setup.builds.web.secrets".')
+  })
+
+  it.each([
+    'GITHUB_TOKEN',
+    'gh-registry:token',
+    { env: 42 },
+    { env: 'GITHUB_TOKEN', file: '.npmrc' },
+    {},
+  ])('refuses the secret source %j', (source) => {
+    expect(() =>
+      readLiftConfig({
+        environments: {},
+        setup: { builds: { web: { dockerfile: 'Dockerfile', secrets: { github_token: source } } } },
+      })
+    ).toThrow('The resolved project config has an invalid "setup.builds.web.secrets.github_token".')
+  })
+
   it('accepts a config with no setup block', () => {
     expect(readLiftConfig({ environments: { staging: {} } })).toEqual({
       environments: { staging: {} },

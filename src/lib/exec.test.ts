@@ -229,6 +229,80 @@ describe('buildDockerBuildArgs', () => {
     ).toThrow(/Invalid Docker build target/)
   })
 
+  it('passes one secret after the build args and before the context', () => {
+    expect(
+      buildDockerBuildArgs({
+        tag: 'app:v1',
+        architecture: 'arm64',
+        dockerfile: 'Dockerfile',
+        buildArgs: { NODE_ENV: 'production' },
+        secrets: { github_token: { env: 'GITHUB_TOKEN' } },
+        context: 'ctx',
+      })
+    ).toEqual([
+      'build',
+      '-t',
+      'app:v1',
+      '-f',
+      'Dockerfile',
+      '--platform',
+      'linux/arm64',
+      '--build-arg',
+      'NODE_ENV=production',
+      '--secret',
+      'id=github_token,env=GITHUB_TOKEN',
+      'ctx',
+    ])
+  })
+
+  it('passes several secrets in the order they are declared', () => {
+    const args = buildDockerBuildArgs({
+      tag: 'app:v1',
+      architecture: 'arm64',
+      dockerfile: 'Dockerfile',
+      secrets: {
+        github_token: { env: 'GITHUB_TOKEN' },
+        'sentry.auth-token': { env: '_SENTRY_AUTH_TOKEN' },
+      },
+    })
+
+    expect(args.slice(-5)).toEqual([
+      '--secret',
+      'id=github_token,env=GITHUB_TOKEN',
+      '--secret',
+      'id=sentry.auth-token,env=_SENTRY_AUTH_TOKEN',
+      '.',
+    ])
+  })
+
+  it.each(['-github', 'github token', 'id=x', 'a,env=HOME', ''])(
+    'rejects the secret id %j',
+    (id) => {
+      expect(() =>
+        buildDockerBuildArgs({
+          tag: 'app:v1',
+          architecture: 'arm64',
+          dockerfile: 'Dockerfile',
+          secrets: { [id]: { env: 'GITHUB_TOKEN' } },
+        })
+      ).toThrow(/Invalid Docker build secret id/)
+    }
+  )
+
+  it.each(['1TOKEN', 'GITHUB TOKEN', 'A=B', 'A,src=/etc/passwd', ''])(
+    'rejects the secret variable name %j',
+    (env) => {
+      expect(() =>
+        buildDockerBuildArgs({
+          tag: 'app:v1',
+          architecture: 'arm64',
+          dockerfile: 'Dockerfile',
+          secrets: { github_token: { env } },
+        })
+      ).toThrow(/Invalid environment variable name .* for build secret "github_token"/)
+    }
+  )
+
   it('requires a Dockerfile', () => {
     expect(() =>
       buildDockerBuildArgs({ tag: 'app:v1', architecture: 'arm64', dockerfile: '' })
@@ -267,6 +341,22 @@ describe('runDocker', () => {
     expect(child.stdinData()).toBe('')
   })
 
+  it("sets extra variables over this process's environment for docker only", async () => {
+    vi.stubEnv('HOME', '/Users/builder')
+    spawnReturning(exitWith(0))
+
+    await runDocker(['build', '.'], {
+      cwd: '/work',
+      env: { GANTRY_BUILD_SECRET_0: 'cms_live_7Hq2Zp4Vx9Lm3Rt8' },
+    })
+
+    const env = (mockSpawn.mock.calls[0][2] as { env: NodeJS.ProcessEnv }).env
+    expect(env.GANTRY_BUILD_SECRET_0).toBe('cms_live_7Hq2Zp4Vx9Lm3Rt8')
+    expect(env.HOME).toBe('/Users/builder')
+    expect(process.env.GANTRY_BUILD_SECRET_0).toBeUndefined()
+    vi.unstubAllEnvs()
+  })
+
   it('writes input to stdin', async () => {
     const child = spawnReturning(exitWith(0))
 
@@ -295,6 +385,61 @@ describe('runDocker', () => {
     const error = await rejection(runDocker(['build', '--build-arg', 'N=1', '.'], { cwd: '/w' }))
 
     expect(error.message).toContain('step 1 of 2')
+  })
+
+  describe('with build secrets', () => {
+    const SECRET = 'ghp_R8x2kQ7vN4mZ1pL9wT3c'
+    const SECRET_ARGS = [
+      'build',
+      '--build-arg',
+      'REGION=kQ7vN4',
+      '--secret',
+      'id=github_token,env=GITHUB_TOKEN',
+      '--secret',
+      'id=pin,env=REGISTRY_PIN',
+      '.',
+    ]
+
+    it('masks a secret split across chunks, inside a longer line, and when short', async () => {
+      spawnReturning((child) => {
+        child.stderr.write(`#7 npm ERR! 401 for token ${SECRET.slice(0, 9)}`)
+        child.stderr.write(`${SECRET.slice(9)}\n`)
+        child.stderr.write(`#8 auth=Bearer:${SECRET}@npm.pkg.github.com pin=k9\n`)
+        setImmediate(() => child.emit('close', 1))
+      })
+
+      const error = await rejection(
+        runDocker(SECRET_ARGS, { cwd: '/w', secretValues: [SECRET, 'k9'] })
+      )
+
+      expect(error.message).toContain('#7 npm ERR! 401 for token ***')
+      expect(error.message).toContain('#8 auth=Bearer:***@npm.pkg.github.com pin=***')
+      expect(error.message).not.toContain(SECRET.slice(0, 9))
+      expect(error.message).not.toContain(SECRET.slice(9))
+      expect(error.message).not.toContain('k9')
+    })
+
+    it('masks the whole secret when a build arg value is part of it', async () => {
+      spawnReturning(exitWith(1, `token ${SECRET} rejected\n`))
+
+      const error = await rejection(runDocker(SECRET_ARGS, { cwd: '/w', secretValues: [SECRET] }))
+
+      expect(error.message).toContain('Output:\ntoken *** rejected')
+      for (const part of ['ghp_R8x2', 'kQ7vN4', 'mZ1pL9wT3c']) {
+        expect(error.message).not.toContain(part)
+      }
+    })
+
+    it('prints the command with variable names and no values', async () => {
+      spawnReturning(exitWith(1))
+
+      const error = await rejection(runDocker(SECRET_ARGS, { cwd: '/w', secretValues: [SECRET] }))
+
+      expect(error.message).toContain(
+        'Command: docker build --build-arg REGION=*** --secret id=github_token,env=GITHUB_TOKEN --secret id=pin,env=REGISTRY_PIN .'
+      )
+      expect(error.message).not.toContain(SECRET)
+    })
   })
 
   it('keeps only the tail of long stderr', async () => {

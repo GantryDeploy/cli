@@ -28,11 +28,14 @@ import type {
   SubmitManifestMutationVariables,
 } from '../generated/graphql'
 
+import { buildSecretValue, emptySecretStore, sourceOfBuildSecret } from './build-secrets'
+import type { SecretStoreValues } from './build-secrets'
 import { graphqlRequest } from './client'
 import {
   assertValidImageReference,
   assertValidRegistryEndpoint,
   buildDockerBuildArgs,
+  maskSecretOutput,
   runDocker,
 } from './exec'
 
@@ -60,6 +63,8 @@ export interface TaskContext {
   cwd: string
   force?: boolean
   delete?: boolean
+  /** Secret-store values read for this lift's build secrets. Absent when the lift reads none. */
+  secretStore?: SecretStoreValues
 }
 
 export interface TaskResult {
@@ -80,7 +85,13 @@ export async function executeCliTask(inputs: CliInputs, context: TaskContext): P
   switch (inputs.__typename) {
     case 'LocalBuildCliInputs':
       return {
-        outputs: { localBuild: await executeLocalBuild(inputs, requireStagingDir(context)) },
+        outputs: {
+          localBuild: await executeLocalBuild(
+            inputs,
+            requireStagingDir(context),
+            context.secretStore ?? emptySecretStore()
+          ),
+        },
       }
     case 'ObjectUploadCliInputs': {
       const { fileResults, outputs } = await executeObjectUpload(inputs, context)
@@ -103,15 +114,17 @@ export async function executeCliTask(inputs: CliInputs, context: TaskContext): P
 function runBuildCommand(
   dir: string,
   command: string,
-  buildEnv: Record<string, string>
+  buildEnv: Record<string, string>,
+  secretEnv: Record<string, string>
 ): Promise<void> {
+  const secretValues = Object.values(secretEnv)
   return new Promise((resolve, reject) => {
     const stderrChunks: Buffer[] = []
     const child = spawn(command, [], {
       cwd: dir,
       stdio: 'pipe',
       shell: true,
-      env: { ...process.env, ...buildEnv },
+      env: { ...process.env, ...buildEnv, ...secretEnv },
     })
 
     child.stdout.on('data', () => {
@@ -129,7 +142,7 @@ function runBuildCommand(
 
     child.on('close', (code) => {
       if (code !== 0) {
-        const stderr = Buffer.concat(stderrChunks).toString().trim()
+        const stderr = maskSecretOutput(Buffer.concat(stderrChunks).toString(), secretValues)
         const details = [
           `Build command failed with exit code ${String(code)}`,
           `Command: ${command}`,
@@ -144,10 +157,24 @@ function runBuildCommand(
   })
 }
 
+/** The step's build secrets with a value on this machine, by variable name. */
+function buildSecretEnv(
+  inputs: LocalBuildInputs,
+  store: SecretStoreValues
+): Record<string, string> {
+  return Object.fromEntries(
+    (inputs.buildSecrets ?? []).flatMap((secret) => {
+      const value = buildSecretValue(secret.name, sourceOfBuildSecret(secret), store)
+      return value === undefined ? [] : [[secret.name, value]]
+    })
+  )
+}
+
 /** Runs the step's build commands, then the Docker build when the step names a Dockerfile. */
 async function executeLocalBuild(
   inputs: LocalBuildInputs,
-  stagingDir: string
+  stagingDir: string,
+  secretStore: SecretStoreValues
 ): Promise<LocalBuildCliOutputsInput> {
   const {
     serviceName,
@@ -169,8 +196,9 @@ async function executeLocalBuild(
     const buildEnv = Object.fromEntries(
       (inputs.buildEnv ?? []).map(({ name, value }) => [name, value])
     )
+    const secretEnv = buildSecretEnv(inputs, secretStore)
     for (const cmd of buildCommands) {
-      await runBuildCommand(buildDir, cmd, buildEnv)
+      await runBuildCommand(buildDir, cmd, buildEnv, secretEnv)
     }
     outputs.buildCommands = buildCommands.join(' && ')
   }

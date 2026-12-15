@@ -174,6 +174,10 @@ describe('login command', () => {
       new errors.GantryApiError('Gantry API error (HTTP 500): stack at db.ts:1', [], 500),
     ],
     ['an invalid API URL', new Error('GANTRY_API_URL must use https.')],
+    [
+      'an HTTP 403 without GraphQL errors',
+      new errors.GantryApiError('An unknown 403 error has occurred. (HTTP 403)', undefined, 403),
+    ],
   ])('says the API could not be reached on %s, without internals', async (_label, error) => {
     graphqlRequest.mockRejectedValueOnce(error)
 

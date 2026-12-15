@@ -73,6 +73,39 @@ input AwsAlbDefaultActionInput {
   statusCode: String!
 }
 
+"""Read access to build secrets in AWS Secrets Manager."""
+type AwsBuildSecretAccess {
+  """Credentials for the reads."""
+  credentials: AwsBuildSecretCredentials!
+
+  """Each secret to read, by slug."""
+  secrets: [AwsBuildSecretLocation!]!
+}
+
+"""Short-lived AWS credentials that read only a lift's build secrets."""
+type AwsBuildSecretCredentials {
+  """AWS access key ID."""
+  accessKeyId: String!
+
+  """AWS secret access key."""
+  secretAccessKey: String!
+
+  """AWS session token. The credentials expire with it."""
+  sessionToken: String!
+}
+
+"""Where one build secret lives in AWS Secrets Manager."""
+type AwsBuildSecretLocation {
+  """Secret slug, as `<secret-slug>` in a `ref`."""
+  name: String!
+
+  """AWS region that holds the secret."""
+  region: String!
+
+  """Secret ARN to read."""
+  secretArn: String!
+}
+
 """Burstable performance setting for T-series instances"""
 enum AwsBurstablePerformanceEnum {
   """Burstable instance types are never launched."""
@@ -913,7 +946,9 @@ type BuildArg {
   value: String!
 }
 
-"""A service whose build env differs between two environments."""
+"""
+A service whose build env or build secrets differ between two environments.
+"""
 type BuildEnvChange {
   """Service name."""
   service: String!
@@ -938,6 +973,38 @@ type BuildPlanEntryType {
 
   """Build name from `setup.builds`."""
   name: String!
+}
+
+"""
+A secret for the build commands and where its value comes from. Exactly one of env, ref and insecure is set.
+"""
+type BuildSecret {
+  """The build machine's environment variable that holds the value."""
+  env: String
+
+  """The plain-text value written in gantry.yml."""
+  insecure: String
+
+  """Variable name the build commands see."""
+  name: String!
+
+  """
+  `<secret-slug>:<key>` in the project's secret store, read with buildSecretAccess.
+  """
+  ref: String
+}
+
+"""
+Read access to the secret-store build secrets of a version's lift. Holds no secret values.
+"""
+type BuildSecretAccess {
+  """
+  Set when the secret store is in AWS and the lift reads at least one secret.
+  """
+  aws: AwsBuildSecretAccess
+
+  """Cloud provider of the environment's secret store."""
+  provider: String!
 }
 
 """A managed cache that services can bind to"""
@@ -1939,7 +2006,7 @@ input CreateVersionInput {
   gitRef: String
 
   """
-  Version this build is built again from, for an environment whose build env differs: liftBuild's rebuild.sourceVersionId. The new version is recorded as a promotion of it.
+  Version this build is built again from, for an environment whose build env or build secrets differ: liftBuild's rebuild.sourceVersionId. The new version is recorded as a promotion of it.
   """
   promotedFrom: String
 
@@ -3151,10 +3218,10 @@ type LiftPreviewEnvironmentResult {
 }
 
 """
-A build that has to be built again for the target, because the target's build env differs.
+A build that has to be built again for the target, because the target's build env or build secrets differ.
 """
 type LiftRebuild {
-  """Services whose build env differs."""
+  """Services whose build env or build secrets differ."""
   changes: [BuildEnvChange!]!
 
   """Commit the source build was built from. Null when none was recorded."""
@@ -3313,6 +3380,11 @@ type LocalBuildCliInputs {
   """
   buildEnv: [BuildEnvVar!]
 
+  """
+  Secrets to set for the build commands only. Holds where each value comes from; the client reads the values.
+  """
+  buildSecrets: [BuildSecret!]
+
   """Docker build stage to stop at (`--target`)."""
   dockerTarget: String
 
@@ -3393,6 +3465,17 @@ type Mutation {
     """Team id to act for. Required when the token covers more than one team."""
     team: String
   ): DatabaseMutationResult!
+
+  """
+  Short-lived read access to the secret-store build secrets of a version's lift, so the client running the lift reads the values itself. Refused when a secret is missing, lacks the key, or the caller may not use it.
+  """
+  buildSecretAccess(
+    """Team id to act for. Required when the token covers more than one team."""
+    team: String
+
+    """The version being lifted."""
+    versionId: String!
+  ): BuildSecretAccess!
 
   """
   Cancel a deployment. Its open steps stop, and a release command already running keeps running.

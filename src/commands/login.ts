@@ -31,7 +31,11 @@ interface LoginOptions {
 // AuthenticationError.
 function isRejectedToken(error: unknown): boolean {
   if (error instanceof AuthenticationError) return true
-  return error instanceof GantryApiError && (error.statusCode === 401 || error.statusCode === 403)
+  return (
+    error instanceof GantryApiError &&
+    error.errors !== undefined &&
+    (error.statusCode === 401 || error.statusCode === 403)
+  )
 }
 
 async function readToken(options: LoginOptions): Promise<string> {

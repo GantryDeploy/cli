@@ -165,6 +165,7 @@ const localBuild = (overrides: Partial<LocalBuildInputs> = {}): LocalBuildInputs
   architecture: null,
   buildArgs: null,
   buildEnv: null,
+  buildSecrets: null,
   ...overrides,
 })
 
@@ -981,6 +982,82 @@ describe('local-build commands', () => {
     expect(env.NEXT_PUBLIC_POSTHOG_KEY).toBe('phc_production')
     expect(env.NODE_AUTH_TOKEN).toBe('ghp_machine')
     vi.unstubAllEnvs()
+  })
+
+  describe('with build secrets', () => {
+    const CMS_KEY = 'cms_live_7Hq2Zp4Vx9Lm3Rt8'
+    const NPM_TOKEN = 'npm_Q8wE3rT6yU1iO4pA'
+    const store = new Map([['cms', { API_KEY: CMS_KEY }]])
+    const buildSecrets = [
+      { name: 'CMS_API_KEY', env: null, ref: 'cms:API_KEY', insecure: null },
+      { name: 'NPM_TOKEN', env: 'CI_NPM_TOKEN', ref: null, insecure: null },
+      { name: 'SENTRY_DSN', env: null, ref: null, insecure: 'https://k3y@o12.ingest.sentry.io/41' },
+    ]
+
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it('sets each secret by name in the build commands environment', async () => {
+      vi.stubEnv('CI_NPM_TOKEN', NPM_TOKEN)
+
+      await executeCliTask(
+        localBuild({ buildCommands: ['npm run build'], buildSecrets }),
+        context({ secretStore: store })
+      )
+
+      const env = (mockSpawn.mock.calls[0][2] as { env: NodeJS.ProcessEnv }).env
+      expect(env.CMS_API_KEY).toBe(CMS_KEY)
+      expect(env.NPM_TOKEN).toBe(NPM_TOKEN)
+      expect(env.SENTRY_DSN).toBe('https://k3y@o12.ingest.sentry.io/41')
+      expect(spawnCalls.map((call) => call.command)).toEqual(['npm run build'])
+    })
+
+    it('leaves out a secret whose variable is unset', async () => {
+      vi.stubEnv('CI_NPM_TOKEN', undefined)
+
+      await executeCliTask(
+        localBuild({ buildCommands: ['npm ci'], buildSecrets: [buildSecrets[1]] }),
+        context()
+      )
+
+      const env = (mockSpawn.mock.calls[0][2] as { env: NodeJS.ProcessEnv }).env
+      expect(env.NPM_TOKEN).toBeUndefined()
+    })
+
+    it('masks every secret value in a failing command output', async () => {
+      vi.stubEnv('CI_NPM_TOKEN', NPM_TOKEN)
+      spawnFailingWith({
+        code: 1,
+        stderr: `fetch failed: 401 for key=${CMS_KEY}\nnpm ERR! token ${NPM_TOKEN}\n`,
+      })
+
+      await expect(
+        executeCliTask(
+          localBuild({ buildCommands: ['npm run build'], buildSecrets }),
+          context({ secretStore: store })
+        )
+      ).rejects.toThrow(
+        new Error(
+          'Build command failed with exit code 1\nCommand: npm run build\nDirectory: /stage\nOutput:\nfetch failed: 401 for key=***\nnpm ERR! token ***'
+        )
+      )
+    })
+
+    it('refuses a secret-store key the read secret does not hold', async () => {
+      await expect(
+        executeCliTask(
+          localBuild({
+            buildCommands: ['npm run build'],
+            buildSecrets: [
+              { name: 'CMS_API_KEY', env: null, ref: 'cms:WRONG_KEY', insecure: null },
+            ],
+          }),
+          context({ secretStore: store })
+        )
+      ).rejects.toThrow('Build secret CMS_API_KEY: cms has no key WRONG_KEY.')
+      expect(mockSpawn).not.toHaveBeenCalled()
+    })
   })
 
   it('stops at the first failing command and reports its exit code and output', async () => {

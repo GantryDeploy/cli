@@ -67,6 +67,10 @@ export function printError(message: string): void {
   console.error(`\x1b[31mError:\x1b[0m ${sanitizeTerminal(message)}`)
 }
 
+export function printWarning(message: string): void {
+  console.error(`\x1b[33mWarning:\x1b[0m ${sanitizeTerminal(message)}`)
+}
+
 export function successLine(message: string): string {
   return `\x1b[32m✓\x1b[0m ${sanitizeTerminal(message)}`
 }

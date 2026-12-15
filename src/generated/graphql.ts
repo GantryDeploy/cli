@@ -2212,6 +2212,13 @@ export type GetTunnelBastionQueryVariables = Exact<{
 
 export type GetTunnelBastionQuery = { bastion: { id: string, provider: string, publicAccess: boolean, publicIp: string | null } | null };
 
+export type BuildSecretAccessMutationVariables = Exact<{
+  versionId: string;
+}>;
+
+
+export type BuildSecretAccessMutation = { buildSecretAccess: { provider: string, aws: { credentials: { accessKeyId: string, secretAccessKey: string, sessionToken: string }, secrets: Array<{ name: string, region: string, secretArn: string }> } | null } };
+
 export type StartVersionDeploymentMutationVariables = Exact<{
   environment: string;
   config: Record<string, unknown>;
@@ -2230,7 +2237,7 @@ export type ClaimStepMutationVariables = Exact<{
 export type ClaimStepMutation = { claimStep: { success: boolean, message: string | null, step: { id: string, stepType: string, cliTask: string | null, cliInputs:
         | { __typename: 'ArtifactUploadCliInputs', stepId: string, provider: string, bucketName: string, objectKey: string, region: string, maxArtifactBytes: number, excludePatterns: Array<string> | null, packageSourcePath: string | null, aws: { accessKeyId: string, secretAccessKey: string, sessionToken: string } | null, source: { bucketName: string, objectKey: string, region: string, aws: { accessKeyId: string, secretAccessKey: string, sessionToken: string } | null } | null }
         | { __typename: 'ContainerPushCliInputs', stepId: string, imageUri: string, localImageTag: string | null, registryEndpoint: string, registryUsername: string, registryPassword: string | null, source: { imageUri: string, registryEndpoint: string, registryUsername: string, registryPassword: string | null } | null }
-        | { __typename: 'LocalBuildCliInputs', stepId: string, serviceName: string, versionTag: string, projectId: string, projectSlug: string, buildCommands: Array<string> | null, dockerfile: string | null, workingDir: string | null, dockerTarget: string | null, namedBuildName: string | null, architecture: string | null, buildArgs: Array<{ name: string, value: string }> | null, buildEnv: Array<{ name: string, value: string }> | null }
+        | { __typename: 'LocalBuildCliInputs', stepId: string, serviceName: string, versionTag: string, projectId: string, projectSlug: string, buildCommands: Array<string> | null, dockerfile: string | null, workingDir: string | null, dockerTarget: string | null, namedBuildName: string | null, architecture: string | null, buildArgs: Array<{ name: string, value: string }> | null, buildEnv: Array<{ name: string, value: string }> | null, buildSecrets: Array<{ name: string, env: string | null, ref: string | null, insecure: string | null }> | null }
         | { __typename: 'ObjectUploadCliInputs', stepId: string, sourcePath: string, includePatterns: Array<string> | null, excludePatterns: Array<string> | null, source: { bucketName: string, region: string, keyPrefix: string, aws: { accessKeyId: string, secretAccessKey: string, sessionToken: string } | null } | null }
        | null } | null } };
 

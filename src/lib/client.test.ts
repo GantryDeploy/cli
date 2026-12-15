@@ -138,12 +138,21 @@ describe('client', () => {
         expect(mockFetch).toHaveBeenCalledTimes(1)
       })
 
-      it('throws AuthenticationError on HTTP 403 without retrying', async () => {
-        mockFetch.mockResolvedValue(textResponse('Forbidden', 403))
-
-        await expect(runWithTimers(graphqlRequest('query { test }'))).rejects.toThrow(
-          AuthenticationError
+      it('reports a bare HTTP 403 as an unknown error, without retrying', async () => {
+        mockFetch.mockResolvedValue(
+          textResponse('<HTML><HEAD><TITLE>ERROR: The request could not be satisfied</TITLE>', 403)
         )
+
+        const error: unknown = await runWithTimers(graphqlRequest('query { test }')).catch(
+          (e: unknown) => e
+        )
+
+        expect(error).toBeInstanceOf(GantryApiError)
+        expect(error).toMatchObject({
+          message: 'An unknown 403 error has occurred. (HTTP 403)',
+          statusCode: 403,
+          errors: undefined,
+        })
         expect(mockFetch).toHaveBeenCalledTimes(1)
       })
     })

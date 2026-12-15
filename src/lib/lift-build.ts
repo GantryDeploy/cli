@@ -34,12 +34,12 @@ const LIFT_BUILD_MUTATION = /* GraphQL */ `
 
 export type LiftRebuild = NonNullable<LiftBuildMutation['liftBuild']['rebuild']>
 
-/** The services whose build env differs, naming each variable but never its value. */
+/** The services whose build env or build secrets differ, naming each variable but never its value. */
 export function describeRebuild(rebuild: LiftRebuild): string {
   const services = rebuild.changes.map(
     (change) => `${change.service} (${change.variables.join(', ')})`
   )
-  return `Build env differs for ${services.join(', ')}, so the build is made again for this environment.`
+  return `Build env or build secrets differ for ${services.join(', ')}, so the build is made again for this environment.`
 }
 
 class RebuildRequired extends Error {
